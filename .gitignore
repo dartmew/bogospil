@@ -1,0 +1,29 @@
+@'
+# Секреты
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Node / фронтенд
+node_modules/
+dist/
+.vite/
+
+# IDE / ОС
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Логи
+*.log
+'@ | Set-Content .gitignore -Encoding UTF8
