@@ -2,7 +2,7 @@ from app.application import game
 from app.domain.engine import monster_to_combatant
 from app.domain.events import AttackEvent, ChestEvent, LabyrinthEvent, ThiefEvent
 from app.domain.monster import Monster
-from app.infrastructure.models import Player
+from app.infrastructure.models import Player, Archetype
 
 
 class FakeRng:
@@ -25,6 +25,9 @@ class FakeRng:
     def choices(self, population, weights=None, k=1):
         return [self.chosen or population[0]]
 
+    def choice(self, seq):
+        return seq[0]
+
 
 def make_player() -> Player:
     return Player(
@@ -41,6 +44,11 @@ def make_monster():
     m = Monster(name='Громила', floor=1, hp=40, max_hp=40, damage=6.0,
                 armor=3.0, agility=5.0, accuracy=5.0)
     return monster_to_combatant(m)
+
+
+def make_archetype() -> Archetype:
+    return Archetype(key='brute', name='Громила', hp_mod=1.5, damage_mod=1.3,
+                     armor_mod=1.5, agility_mod=0.6, accuracy_mod=1.0)
 
 
 def test_pick_event():
@@ -92,3 +100,11 @@ def test_resolve_labyrinth_trap():
     result = game.resolve_event(player, event, option_index=0, rng=rng)
     assert result.hp_delta == -10
     assert player.hp == 35
+
+
+def test_start_battle_generates_monster():
+    player, archetype = make_player(), make_archetype()
+    monster = game.start_battle(player, [archetype], FakeRng())
+    assert monster.name == 'Громила'
+    assert monster.hp > 0
+    assert monster.max_hp == monster.hp

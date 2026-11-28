@@ -2,8 +2,9 @@ import random
 
 from app.domain.events import ALL_EVENTS, ResearchEvent, EventResult
 from app.domain import combat
-from app.domain.engine import AttackResult, Combatant, player_to_combatant, roll_attack
-from app.infrastructure.models import Player
+from app.domain.engine import AttackResult, Combatant, player_to_combatant, roll_attack, monster_to_combatant
+from app.domain.monster import generate_monster
+from app.infrastructure.models import Player, Archetype
 
 
 def pick_event(rng: random.Random | None = None) -> ResearchEvent:
@@ -46,3 +47,12 @@ def resolve_event(player: Player, event: ResearchEvent, option_index: int = 0,
     player.gold = max(0, player.gold + result.gold_delta)
     player.hp = max(0, min(player.hp + result.hp_delta, hp_max))
     return result
+
+
+def start_battle(player: Player, archetypes: list[Archetype],
+                 rng: random.Random | None = None) -> Combatant:
+    '''Генерирует монстра для боя (вызывается после нажатия «В бой»).'''
+    rng = rng or random.Random()
+    archetype = rng.choice(archetypes)
+    m = generate_monster(archetype, player.current_floor)
+    return monster_to_combatant(m)
