@@ -1,5 +1,6 @@
 from app.domain import engine
 from app.domain.monster import Monster
+from app.infrastructure.models import Player
 
 
 class FakeRng:
@@ -50,3 +51,14 @@ def test_roll_attack_miss():
     result = engine.roll_attack(player, monster, rng)
     assert result.hit is False
     assert result.damage == 0
+
+
+def test_player_to_combatant():
+    player = Player(vk_id=1, strength=5, agility=5, endurance=5, luck=5,
+                    accuracy=5, concentration=5, hp=45, trauma_count=0)
+    c = engine.player_to_combatant(player, weapon_damage=5.0, weapon_penetration=1.0, armor=3.0)
+    assert c.hp == 45
+    assert c.max_hp == 45
+    assert c.damage == 15.0     # 5*2 + 5
+    assert c.armor == 3.0
+    assert c.penetration == 1.0
