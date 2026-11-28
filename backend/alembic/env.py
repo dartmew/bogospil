@@ -1,5 +1,7 @@
 import asyncio
 import os
+import sys
+from pathlib import Path
 from urllib.parse import quote_plus
 from logging.config import fileConfig
 
@@ -13,6 +15,10 @@ from alembic import context
 # .env в корне проекта (backend/alembic/env.py → ../../.env), он в .gitignore
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.infrastructure.db import Base
+from app.infrastructure import models  # noqa: F401 — импорт ради регистрации таблиц
+
 config = context.config
 
 # URL собираем из .env — пароль не хранится в коде/ini
@@ -25,7 +31,7 @@ DB_URL = (
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:

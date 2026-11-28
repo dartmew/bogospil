@@ -1,0 +1,33 @@
+from dataclasses import dataclass
+
+from app.infrastructure.models import Archetype
+
+
+@dataclass
+class Monster:
+    name: str
+    floor: int
+    hp: int
+    max_hp: int
+    damage: float
+    armor: float
+    agility: float
+    accuracy: float
+    is_guardian: bool = False
+
+
+def generate_monster(archetype: Archetype, floor: int) -> Monster:
+    hp = int(30 * (1 + floor * 0.15) * archetype.hp_mod)
+    damage = 5.5 * (1 + floor * 0.12) * archetype.damage_mod
+    armor = (2 + 1.5 * floor) * archetype.armor_mod
+    stats = 5 + floor * 0.1
+    return Monster(
+        name=archetype.name,
+        floor=floor,
+        hp=hp,
+        max_hp=hp,
+        damage=damage,
+        armor=armor,
+        agility=stats * archetype.agility_mod,
+        accuracy=stats * archetype.accuracy_mod,
+    )

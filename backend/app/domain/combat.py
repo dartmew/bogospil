@@ -1,0 +1,38 @@
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def hit_chance(accuracy: float, agility: float) -> float:
+    '''Шанс попадания: clamp(0.75 + (Точность − Ловкость) × 0.02, 0.30, 0.95).'''
+    return clamp(0.75 + (accuracy - agility) * 0.02, 0.30, 0.95)
+
+
+def attack_power(strength: float, weapon_damage: float) -> float:
+    '''Сила атаки: Сила × 2 + урон_оружия.'''
+    return strength * 2 + weapon_damage
+
+
+def mitigation(armor: float, penetration: float) -> float:
+    '''Снижение урона (0..1): эфф_броня / (эфф_броня + 100).'''
+    effective_armor = max(0.0, armor - penetration)
+    return effective_armor / (effective_armor + 100)
+
+
+def damage_after_mitigation(attack: float, armor: float, penetration: float) -> float:
+    '''Урон после брони: атака × (1 − снижение).'''
+    return attack * (1 - mitigation(armor, penetration))
+
+
+def crit_chance(luck: float) -> float:
+    '''Шанс крита: 0.05 + Удача × 0.01.'''
+    return 0.05 + luck * 0.01
+
+
+def expected_crit_multiplier(luck: float, crit_multiplier: float = 1.5) -> float:
+    '''Средний множитель урона с учётом крита: 1 + шанс_крита × (крит − 1).'''
+    return 1 + crit_chance(luck) * (crit_multiplier - 1)
+
+
+def escape_chance(player_agility: float, monster_agility: float) -> float:
+    '''Шанс побега: clamp(0.5 + (Ловк_игрока − Ловк_монстра) × 0.02, 0.20, 0.80).'''
+    return clamp(0.5 + (player_agility - monster_agility) * 0.02, 0.20, 0.80)
