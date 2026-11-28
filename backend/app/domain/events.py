@@ -1,3 +1,4 @@
+import random
 from dataclasses import dataclass
 
 
@@ -5,66 +6,95 @@ from dataclasses import dataclass
 class EventOption:
     '''Вариант выбора в событии (в боте станет кнопкой клавиатуры).'''
     label: str
-    result: str  # 'battle' / 'reward' / 'penalty' / 'nothing' — подсказка для слоя application
+    result: str
+
+
+@dataclass
+class EventResult:
+    '''Исход события: текст + изменения золота/HP.'''
+    text: str
+    gold_delta: int = 0
+    hp_delta: int = 0        # отрицательное = урон
+    start_battle: bool = False
 
 
 class ResearchEvent:
     '''Базовый класс события «Исследовать».'''
     key: str = 'base'
+    weight: int = 10
     description: str = ''
     options: tuple[EventOption, ...] = ()
+
+    def resolve(self, rng: random.Random, gold: int = 0, option_index: int = 0) -> EventResult:
+        raise NotImplementedError
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}()'
 
 
 class AttackEvent(ResearchEvent):
-    '''Нападение врага.'''
     key = 'attack'
+    weight = 40
     description = 'Из темноты выскакивает враг!'
     options = (EventOption('Сражаться', 'battle'),)
 
+    def resolve(self, rng, gold=0, option_index=0):
+        return EventResult(text=self.description, start_battle=True)
+
 
 class ChestEvent(ResearchEvent):
-    '''Сундук: пустой или с наградой.'''
     key = 'chest'
+    weight = 20
     description = 'Ты находишь старый сундук.'
     options = (EventOption('Открыть', 'reward'),)
 
+    def resolve(self, rng, gold=0, option_index=0):
+        if rng.random() < 0.5:
+            found = int(10 + rng.random() * 40)
+            return EventResult(text=f'В сундуке {found} золота!', gold_delta=found)
+        return EventResult(text='Сундук пуст.')
+
 
 class ThiefEvent(ResearchEvent):
-    '''Плут крадёт золото.'''
     key = 'thief'
+    weight = 15
     description = 'Мальчишка-плут срывает у тебя кошель!'
-    options = (
-        EventOption('Догнать', 'reward'),
-        EventOption('Отпустить', 'nothing'),
-    )
+    options = (EventOption('Догнать', 'reward'), EventOption('Отпустить', 'nothing'))
+
+    def resolve(self, rng, gold=0, option_index=0):
+        if option_index == 0:  # догнать
+            if rng.random() < 0.5:
+                return EventResult(text='Ты догнал плута и вернул кошель!')
+            stolen = max(1, int(gold * 0.1))
+            return EventResult(text=f'Не догнал! Плут украл {stolen} золота.', gold_delta=-stolen)
+        return EventResult(text='Ты отпустил плута.')  # отпустить
 
 
 class LabyrinthEvent(ResearchEvent):
-    '''Лабиринт: один коридор верный, остальные — ловушки.'''
     key = 'labyrinth'
+    weight = 10
     description = 'Лабиринт. Три коридора, но верный один.'
-    options = (
-        EventOption('Левый', 'penalty'),
-        EventOption('Средний', 'penalty'),
-        EventOption('Правый', 'reward'),
-    )
+    options = (EventOption('Левый', 'penalty'), EventOption('Средний', 'penalty'), EventOption('Правый', 'reward'))
+
+    def resolve(self, rng, gold=0, option_index=0):
+        correct = int(rng.random() * 3)
+        if option_index == correct:
+            return EventResult(text='Верный путь! Ты нашёл награду.', gold_delta=30)
+        return EventResult(text='Тупик. Ты поранился о стены.', hp_delta=-10)
 
 
 class RuneStoneEvent(ResearchEvent):
-    '''Камень рун: найди пару.'''
     key = 'runes'
+    weight = 5
     description = 'Перед тобой камень с рунами.'
     options = (EventOption('Выбрать руну', 'reward'),)
 
+    def resolve(self, rng, gold=0, option_index=0):
+        if rng.random() < 0.5:
+            return EventResult(text='Руны совпали! Награда.', gold_delta=25)
+        return EventResult(text='Руны не совпали.')
 
-# Реестр всех событий — для случайного выбора при «Исследовать»
+
 ALL_EVENTS: tuple[type[ResearchEvent], ...] = (
-    AttackEvent,
-    ChestEvent,
-    ThiefEvent,
-    LabyrinthEvent,
-    RuneStoneEvent,
+    AttackEvent, ChestEvent, ThiefEvent, LabyrinthEvent, RuneStoneEvent,
 )
