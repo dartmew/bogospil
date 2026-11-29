@@ -32,9 +32,17 @@ class ResearchEvent:
         return f'{type(self).__name__}()'
 
 
+class EmptyRoomEvent(ResearchEvent):
+    '''Пустая комната — только описание, без действий.'''
+    key = 'empty'
+    weight = 50
+    description = 'Ты входишь в пустую комнату. Пыль, эхо шагов — и ничего больше.'
+    options = ()
+
+
 class AttackEvent(ResearchEvent):
     key = 'attack'
-    weight = 40
+    weight = 25
     description = 'Из темноты выскакивает враг!'
     options = (EventOption('Сражаться', 'battle'),)
 
@@ -96,5 +104,5 @@ class RuneStoneEvent(ResearchEvent):
 
 
 ALL_EVENTS: tuple[type[ResearchEvent], ...] = (
-    AttackEvent, ChestEvent, ThiefEvent, LabyrinthEvent, RuneStoneEvent,
+    AttackEvent, ChestEvent, ThiefEvent, LabyrinthEvent, RuneStoneEvent, EmptyRoomEvent
 )

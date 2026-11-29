@@ -6,3 +6,4 @@ asyncpg==0.32.*
 alembic==1.20.*
 pytest==9.2.*
 redis==8.2.*
+vkbottle==4.11.*
