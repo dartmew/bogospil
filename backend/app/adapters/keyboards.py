@@ -1,0 +1,66 @@
+from vkbottle import Callback, Keyboard, KeyboardButtonColor, Text
+
+from app.domain.events import ResearchEvent
+from app.infrastructure.models import Player
+
+
+def start_keyboard() -> str:
+    '''Клавиатура с кнопкой «Начать».'''
+    return (
+        Keyboard(one_time=True, inline=False)
+        .add(Text('Начать'), color=KeyboardButtonColor.POSITIVE)
+        .get_json()
+    )
+
+
+def city_keyboard() -> str:
+    '''Хаб «Город».'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Башня'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Гильдия'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('Таверна'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Часовня'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('Персонаж'))
+        .get_json()
+    )
+
+
+def floor_keyboard(player: Player) -> str:
+    '''Кнопки на этаже (цвет «Выше» зависит от доступа).'''
+    can_go_up = player.current_floor < player.max_floor
+    can_go_down = player.current_floor > 1
+    up_color = KeyboardButtonColor.PRIMARY if can_go_up else KeyboardButtonColor.NEGATIVE
+    down_color = KeyboardButtonColor.PRIMARY if can_go_down else KeyboardButtonColor.NEGATIVE
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Исследовать'), color=KeyboardButtonColor.POSITIVE)
+        .row()
+        .add(Text('Выше'), color=up_color)
+        .add(Text('Ниже'), color=down_color)
+        .row()
+        .add(Text('Портал'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Отдых'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('Персонаж'))
+        .get_json()
+    )
+
+
+def event_keyboard(event: ResearchEvent) -> str:
+    '''Инлайн-клавиатура события (callback-кнопки).'''
+    kb = Keyboard(inline=True)
+    for i, option in enumerate(event.options):
+        kb.add(Callback(option.label, payload={'key': event.key, 'option': i}))
+    return kb.get_json()
+
+
+def event_mode_keyboard() -> str:
+    '''Нижняя клавиатура во время события — только «Персонаж».'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Персонаж'))
+        .get_json()
+    )
