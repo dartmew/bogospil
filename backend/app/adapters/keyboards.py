@@ -64,3 +64,13 @@ def event_mode_keyboard() -> str:
         .add(Text('Персонаж'))
         .get_json()
     )
+
+
+def battle_keyboard() -> str:
+    '''Клавиатура боя.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Атаковать'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Побег'), color=KeyboardButtonColor.NEGATIVE)
+        .get_json()
+    )

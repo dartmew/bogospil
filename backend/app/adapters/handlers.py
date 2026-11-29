@@ -1,17 +1,25 @@
+from sqlalchemy import select
+
 from vkbottle import GroupEventType
 from vkbottle.bot import Message, MessageEvent
 
-from app.application.game import pick_event, resolve_event
+from app.application.game import (
+    monster_attack, pick_event, player_attack, resolve_event, start_battle, try_flee,
+)
+from app.domain import combat
 from app.domain.events import ALL_EVENTS, AttackEvent
+from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
+from app.infrastructure.models import Archetype
 from app.infrastructure.repositories import PlayerRepository
 
 from app.adapters.bot import bot
-from app.adapters.helpers import get_or_create_player, get_player, player_status
-from app.adapters.keyboards import (
-    city_keyboard, event_keyboard, event_mode_keyboard, floor_keyboard, start_keyboard,
+from app.adapters.helpers import (
+    battle_status, get_or_create_player, get_player, player_status, format_attack, 
 )
-from app.domain import combat
+from app.adapters.keyboards import (
+    battle_keyboard, city_keyboard, event_keyboard, event_mode_keyboard, floor_keyboard, start_keyboard,
+)
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -124,10 +132,11 @@ async def event_callback_handler(event: MessageEvent) -> None:
 
     if isinstance(game_event, AttackEvent):
         player = await get_or_create_player(vk_id)
-        await event.edit_message(
-            f'Бой будет реализован в следующем шаге.\n\n{player_status(player)}',
-            keyboard=floor_keyboard(player),
-        )
+        async with async_session() as session:
+            archetypes = list((await session.execute(select(Archetype))).scalars().all())
+            monster = start_battle(player, archetypes)
+        await BattleRepository().save(vk_id, monster)
+        await event.edit_message(battle_status(player, monster), keyboard=battle_keyboard())
         return
 
     async with async_session() as session:
@@ -142,6 +151,89 @@ async def event_callback_handler(event: MessageEvent) -> None:
         f'{result.text}\n\n{player_status(player)}',
         keyboard=floor_keyboard(player),
     )
+
+
+@bot.on.message(text='Атаковать')
+async def attack_handler(message: Message) -> None:
+    vk_id = message.from_id
+    battle_repo = BattleRepository()
+    monster = await battle_repo.get(vk_id)
+
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+
+        if monster is None:
+            answer, kb = 'Бой не начат.', floor_keyboard(player)
+        else:
+            player_hit = player_attack(player, monster)
+            log = format_attack(player_hit, 'Ты', 'Атака', monster.name)
+
+            if monster.hp <= 0:
+                await battle_repo.delete(vk_id)
+                trophies = 1 + player.current_floor // 2
+                rep = 2 + player.current_floor
+                player.trophies += trophies
+                player.reputation += rep
+                await repo.save(player)
+                answer = f'{log}\n⚔️ {monster.name} повержен! +{trophies} 💀, +{rep} ⭐.\n\n{player_status(player)}'
+                kb = floor_keyboard(player)
+            else:
+                monster_hit = monster_attack(player, monster)
+                log += '\n' + format_attack(monster_hit, monster.name, 'Атака', 'Ты')
+
+                if player.hp <= 0:
+                    await battle_repo.delete(vk_id)
+                    player.hp = combat.max_hp(player.endurance, player.trauma_count)
+                    await repo.save(player)
+                    answer = f'{log}\n☠️ Ты погиб.\n\n{player_status(player)}'
+                    kb = floor_keyboard(player)
+                else:
+                    await repo.save(player)
+                    await battle_repo.save(vk_id, monster)
+                    answer = f'{log}\n\n{battle_status(player, monster)}'
+                    kb = battle_keyboard()
+
+    await message.answer(answer, keyboard=kb)
+
+
+@bot.on.message(text='Побег')
+async def flee_handler(message: Message) -> None:
+    vk_id = message.from_id
+    battle_repo = BattleRepository()
+    monster = await battle_repo.get(vk_id)
+
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+
+        if monster is None:
+            answer, kb = 'Бой не начат.', floor_keyboard(player)
+        elif try_flee(player, monster):
+            await battle_repo.delete(vk_id)
+            answer = f'🏃 Ты сбежал!\n\n{player_status(player)}'
+            kb = floor_keyboard(player)
+        else:
+            monster_hit = monster_attack(player, monster)
+            log = '🏃 Побег не удался!\n' + format_attack(monster_hit, monster.name, 'Атака', 'Ты')
+
+            if player.hp <= 0:
+                await battle_repo.delete(vk_id)
+                player.hp = combat.max_hp(player.endurance, player.trauma_count)
+                await repo.save(player)
+                answer = f'{log}\n☠️ Ты погиб.\n\n{player_status(player)}'
+                kb = floor_keyboard(player)
+            else:
+                await repo.save(player)
+                await battle_repo.save(vk_id, monster)
+                answer = f'{log}\n\n{battle_status(player, monster)}'
+                kb = battle_keyboard()
+
+    await message.answer(answer, keyboard=kb)
 
 
 @bot.on.message()
