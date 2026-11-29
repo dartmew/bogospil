@@ -26,3 +26,6 @@ Thumbs.db
 # Логи
 *.log
 '@ | Set-Content .gitignore -Encoding UTF8
+
+#VK
+.vkbottle/

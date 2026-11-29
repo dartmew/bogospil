@@ -11,6 +11,7 @@ from app.adapters.helpers import get_or_create_player, get_player, player_status
 from app.adapters.keyboards import (
     city_keyboard, event_keyboard, event_mode_keyboard, floor_keyboard, start_keyboard,
 )
+from app.domain import combat
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -82,7 +83,7 @@ async def city_placeholder(message: Message) -> None:
     await message.answer('Скоро будет доступно.', keyboard=city_keyboard())
 
 
-@bot.on.message(text=['Ниже', 'Отдых'])
+@bot.on.message(text=['Ниже'])
 async def floor_placeholder(message: Message) -> None:
     player = await get_or_create_player(message.from_id)
     await message.answer('Скоро будет доступно.', keyboard=floor_keyboard(player))
@@ -91,6 +92,26 @@ async def floor_placeholder(message: Message) -> None:
 @bot.on.message(text='Персонаж')
 async def character_placeholder(message: Message) -> None:
     await message.answer('Персонаж откроется в VK Mini App (скоро).')
+
+
+@bot.on.message(text='Отдых')
+async def rest_handler(message: Message) -> None:
+    '''Отдых — восстанавливает HP до максимума.'''
+    vk_id = message.from_id
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        if player.hp >= max_hp:
+            answer = 'Ты и так полон сил.'
+        else:
+            player.hp = max_hp
+            await repo.save(player)
+            answer = f'Ты отдохнул и восстановил силы.\n\n{player_status(player)}'
+        kb = floor_keyboard(player)
+    await message.answer(answer, keyboard=kb)
 
 
 @bot.on.raw_event(GroupEventType.MESSAGE_EVENT, dataclass=MessageEvent)
