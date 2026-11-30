@@ -112,7 +112,7 @@ async def attack_handler(message: Message) -> None:
             text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
         kb = floor_keyboard(turn.player)
     elif turn.defeat:
-        text = f'{log}\n☠️ Ты погиб.\n\n{player_status(turn.player)}'
+        text = f'{log}\n☠️ Ты погиб. Смерть оставила на тебе шрам.\n\n{player_status(turn.player)}'
         kb = floor_keyboard(turn.player)
     else:
         text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
@@ -135,7 +135,7 @@ async def flee_handler(message: Message) -> None:
     else:
         log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
         if turn.defeat:
-            text = f'{log}\n☠️ Ты погиб.\n\n{player_status(turn.player)}'
+            text = f'{log}\n☠️ Ты погиб. Смерть оставила на тебе шрам.\n\n{player_status(turn.player)}'
             kb = floor_keyboard(turn.player)
         else:
             text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'

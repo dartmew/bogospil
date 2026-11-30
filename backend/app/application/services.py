@@ -174,6 +174,7 @@ async def do_attack(vk_id: int) -> BattleTurn:
 
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
+            player.trauma_count += 1
             player.hp = combat.max_hp(player.endurance, player.trauma_count)
             await repo.save(player)
             return BattleTurn(player, monster, player_hit, monster_hit, defeat=True)
@@ -206,6 +207,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
+            player.trauma_count += 1
             player.hp = combat.max_hp(player.endurance, player.trauma_count)
             await repo.save(player)
             return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit, defeat=True)
