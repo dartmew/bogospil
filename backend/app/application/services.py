@@ -12,6 +12,7 @@ from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.models import Archetype as ORMArchetype, Player
 from app.infrastructure.repositories import PlayerRepository
+from app.infrastructure.death_repository import DeathRepository
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -66,21 +67,6 @@ async def get_player(vk_id: int) -> Player | None:
         return await repo.get_by_vk_id(vk_id)
 
 
-async def rest_player(vk_id: int) -> tuple[bool, Player]:
-    '''Отдых — восстановить HP. Возвращает (восстановил?, player).'''
-    async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
-        healed = player.hp < max_hp
-        if healed:
-            player.hp = max_hp
-            await repo.save(player)
-        return healed, player
-
-
 async def move_up(vk_id: int) -> tuple[bool, Player]:
     '''Выше — подъём. Возвращает (поднялся?, player).'''
     async with async_session() as session:
@@ -112,7 +98,7 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     '''Начать бой: 10% — Хранитель, иначе обычный монстр.'''
     player = await get_or_create_player(vk_id)
-    if random.random() < 1:
+    if random.random() < 0.1:
         monster = game.start_guardian_battle(player.current_floor)
     else:
         async with async_session() as session:
@@ -175,8 +161,9 @@ async def do_attack(vk_id: int) -> BattleTurn:
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
             player.trauma_count += 1
-            player.hp = combat.max_hp(player.endurance, player.trauma_count)
+            player.hp = 0
             await repo.save(player)
+            await DeathRepository().mark_death(vk_id)
             return BattleTurn(player, monster, player_hit, monster_hit, defeat=True)
 
         await repo.save(player)
@@ -208,10 +195,50 @@ async def do_flee(vk_id: int) -> BattleTurn:
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
             player.trauma_count += 1
-            player.hp = combat.max_hp(player.endurance, player.trauma_count)
+            player.hp = 0
             await repo.save(player)
+            await DeathRepository().mark_death(vk_id)
             return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit, defeat=True)
 
         await repo.save(player)
         await battle_repo.save(vk_id, monster)
         return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit)
+
+
+async def death_remaining(vk_id: int) -> int | None:
+    '''Осталось секунд «мёртвости», или None.'''
+    return await DeathRepository().remaining(vk_id)
+
+
+async def rest_player(vk_id: int) -> tuple[str, Player]:
+    '''Отдых: воскрешает после смерти (если блок истёк) или восстанавливает HP.
+    Возвращает (статус, player): 'dead' | 'full' | 'rested'.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+
+        remaining = await DeathRepository().remaining(vk_id)
+        if remaining is not None:
+            return 'dead', player
+
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        if player.hp >= max_hp:
+            return 'full', player
+
+        player.hp = max_hp
+        await repo.save(player)
+        return 'rested', player
+
+
+async def resurrect_player(vk_id: int) -> Player | None:
+    '''Воскресить: если мёртв (HP=0), восстановить HP. Возвращает player или None.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None or player.hp > 0:
+            return None
+        player.hp = combat.max_hp(player.endurance, player.trauma_count)
+        await repo.save(player)
+        return player

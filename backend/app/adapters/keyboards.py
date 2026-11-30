@@ -74,3 +74,10 @@ def battle_keyboard() -> str:
         .add(Text('Побег'), color=KeyboardButtonColor.NEGATIVE)
         .get_json()
     )
+
+
+def death_keyboard() -> str:
+    '''После смерти — только кнопка «Персонаж».'''
+    kb = Keyboard(inline=False)
+    kb.add(Text('Персонаж'))
+    return kb.get_json()
