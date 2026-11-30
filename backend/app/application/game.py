@@ -5,7 +5,7 @@ from app.domain.engine import (
     AttackResult, Combatant, PlayerStats, monster_to_combatant, player_to_combatant, roll_attack,
 )
 from app.domain.events import ALL_EVENTS, EventResult, ResearchEvent
-from app.domain.monster import Archetype, generate_monster
+from app.domain.monster import Archetype, generate_monster, generate_guardian
 
 
 def pick_event(rng: random.Random | None = None) -> ResearchEvent:
@@ -56,3 +56,8 @@ def try_flee(stats: PlayerStats, monster: Combatant, rng: random.Random | None =
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
     return rng.random() < combat.escape_chance(player_c.agility, monster.agility)
+
+
+def start_guardian_battle(floor: int) -> Combatant:
+    '''Генерирует Хранителя этажа для боя.'''
+    return monster_to_combatant(generate_guardian(floor))

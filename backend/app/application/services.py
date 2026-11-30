@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
+import random
 
 from app.application import game
 from app.domain import combat
@@ -95,11 +96,14 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
 
 
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
-    '''Начать бой (событие «Нападение»). Возвращает (player, monster).'''
+    '''Начать бой: 10% — Хранитель, иначе обычный монстр.'''
     player = await get_or_create_player(vk_id)
-    async with async_session() as session:
-        orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
-        monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
+    if random.random() < 1:
+        monster = game.start_guardian_battle(player.current_floor)
+    else:
+        async with async_session() as session:
+            orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
+            monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
     await BattleRepository().save(vk_id, monster)
     return player, monster
 
@@ -141,8 +145,11 @@ async def do_attack(vk_id: int) -> BattleTurn:
 
         if monster.hp <= 0:
             await battle_repo.delete(vk_id)
-            trophies = 1 + player.current_floor // 2
-            rep = 2 + player.current_floor
+            multiplier = 5 if monster.is_guardian else 1
+            trophies = (1 + player.current_floor // 2) * multiplier
+            rep = (2 + player.current_floor) * multiplier
+            if monster.is_guardian:
+                player.max_floor = player.current_floor + 1
             player.trophies += trophies
             player.reputation += rep
             await repo.save(player)

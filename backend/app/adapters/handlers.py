@@ -41,7 +41,7 @@ async def return_to_city_handler(message: Message) -> None:
 async def up_handler(message: Message) -> None:
     moved, player = await services.move_up(message.from_id)
     if moved:
-        text = f'Ты поднялся на этаж {player.current_floor}.\n\n{player_status(player)}'
+        text = f'Ты поднялся на этаж {player.current_floor}.'
     else:
         text = 'Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.'
     await message.answer(text, keyboard=floor_keyboard(player))
@@ -97,7 +97,15 @@ async def attack_handler(message: Message) -> None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
 
     if turn.victory:
-        text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+        if turn.monster.is_guardian:
+            text = (
+                f'{log}\n'
+                f'⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n'
+                f'{player_status(turn.player)}'
+            )
+        else:
+            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
         kb = floor_keyboard(turn.player)
     elif turn.defeat:
         text = f'{log}\n☠️ Ты погиб.\n\n{player_status(turn.player)}'

@@ -17,6 +17,7 @@ class Combatant:
     armor: float
     penetration: float = 0.0
     luck: float = 0.0
+    is_guardian: bool = False
 
     @property
     def is_alive(self) -> bool:
@@ -50,6 +51,7 @@ def monster_to_combatant(monster: Monster) -> Combatant:
         accuracy=monster.accuracy,
         agility=monster.agility,
         armor=monster.armor,
+        is_guardian=monster.is_guardian,
     )
 
 

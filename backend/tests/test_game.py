@@ -101,3 +101,10 @@ def test_start_battle_generates_monster():
     assert monster.name == 'Громила'
     assert monster.hp > 0
     assert monster.max_hp == monster.hp
+
+
+def test_start_guardian_battle():
+    monster = game.start_guardian_battle(1)
+    assert monster.is_guardian is True
+    assert monster.hp > 0
+    assert monster.name.startswith('Хранитель')
