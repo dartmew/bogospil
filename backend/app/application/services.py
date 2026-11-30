@@ -95,6 +95,20 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
         return moved, player
 
 
+async def move_down(vk_id: int) -> tuple[bool, Player]:
+    '''Ниже — спуск. Возвращает (спустился?, player).'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        moved = player.current_floor > 1
+        if moved:
+            player.current_floor -= 1
+            await repo.save(player)
+        return moved, player
+
+
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     '''Начать бой: 10% — Хранитель, иначе обычный монстр.'''
     player = await get_or_create_player(vk_id)

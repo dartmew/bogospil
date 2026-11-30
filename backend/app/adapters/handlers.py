@@ -64,9 +64,13 @@ async def city_placeholder(message: Message) -> None:
 
 
 @bot.on.message(text='Ниже')
-async def floor_placeholder(message: Message) -> None:
-    player = await services.get_or_create_player(message.from_id)
-    await message.answer('Скоро будет доступно.', keyboard=floor_keyboard(player))
+async def down_handler(message: Message) -> None:
+    moved, player = await services.move_down(message.from_id)
+    if moved:
+        text = f'Ты спустился на этаж {player.current_floor}.'
+    else:
+        text = 'Ниже некуда — это первый этаж.'
+    await message.answer(text, keyboard=floor_keyboard(player))
 
 
 @bot.on.message(text='Отдых')
