@@ -1,25 +1,6 @@
 from app.domain import combat
 from app.domain.engine import AttackResult, Combatant
-from app.infrastructure.db import async_session
 from app.infrastructure.models import Player
-from app.infrastructure.repositories import PlayerRepository
-
-
-async def get_or_create_player(vk_id: int) -> Player:
-    '''Достаёт игрока из БД или создаёт нового.'''
-    async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
-        return player
-
-
-async def get_player(vk_id: int) -> Player | None:
-    '''Достаёт игрока из БД (без создания).'''
-    async with async_session() as session:
-        repo = PlayerRepository(session)
-        return await repo.get_by_vk_id(vk_id)
 
 
 def satiety_bar(satiety: int) -> str:

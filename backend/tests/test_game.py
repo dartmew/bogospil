@@ -1,12 +1,11 @@
 from app.application import game
-from app.domain.engine import monster_to_combatant
+from app.domain.engine import PlayerStats, monster_to_combatant
 from app.domain.events import AttackEvent, ChestEvent, LabyrinthEvent, ThiefEvent
-from app.domain.monster import Monster
-from app.infrastructure.models import Player, Archetype
+from app.domain.monster import Archetype, Monster
 
 
 class FakeRng:
-    '''random/uniform берут значения из очереди; choices — заданный результат.'''
+    '''random/uniform берут значения из очереди; choices/choice — заданный результат.'''
     def __init__(self, *values, chosen=None):
         self.values = list(values)
         self.i = 0
@@ -29,15 +28,9 @@ class FakeRng:
         return seq[0]
 
 
-def make_player() -> Player:
-    return Player(
-        vk_id=1,
-        max_floor=1, current_floor=1,
-        strength=5, agility=5, endurance=5, luck=5, accuracy=5, concentration=5,
-        hp=45, satiety=100,
-        gold=0, reputation=0, trophies=0,
-        trauma_count=0,
-    )
+def make_stats() -> PlayerStats:
+    return PlayerStats(strength=5, agility=5, endurance=5, luck=5,
+                       accuracy=5, hp=45, trauma_count=0)
 
 
 def make_monster():
@@ -57,54 +50,54 @@ def test_pick_event():
 
 
 def test_player_attack_deals_damage():
-    player, monster = make_player(), make_monster()
-    result = game.player_attack(player, monster, FakeRng(0.0, 0.5, 0.9))
+    stats, monster = make_stats(), make_monster()
+    result, new_hp = game.player_attack(stats, monster, FakeRng(0.0, 0.5, 0.9))
     assert result.hit is True
-    assert monster.hp < 40
+    assert new_hp < 40
 
 
 def test_monster_attack_deals_damage():
-    player, monster = make_player(), make_monster()
-    result = game.monster_attack(player, monster, FakeRng(0.0, 0.5, 0.9))
+    stats, monster = make_stats(), make_monster()
+    result, new_hp = game.monster_attack(stats, monster, FakeRng(0.0, 0.5, 0.9))
     assert result.hit is True
-    assert player.hp < 45
+    assert new_hp < 45
 
 
 def test_try_flee_success():
-    player, monster = make_player(), make_monster()
-    assert game.try_flee(player, monster, FakeRng(0.0)) is True
+    stats, monster = make_stats(), make_monster()
+    assert game.try_flee(stats, monster, FakeRng(0.0)) is True
+
 
 def test_resolve_chest_found():
-    player = make_player()          # gold=0
+    stats = make_stats()          # gold=0
     event = ChestEvent()
-    rng = FakeRng(0.0, 0.5)         # 0.0 < 0.5 → нашёл; 0.5 → 10 + 20 = 30 золота
-    result = game.resolve_event(player, event, rng=rng)
+    rng = FakeRng(0.0, 0.5)       # 0.0 < 0.5 → нашёл
+    result, new_gold, new_hp = game.resolve_event(stats, 0, event, rng=rng)
     assert result.gold_delta > 0
-    assert player.gold == result.gold_delta
+    assert new_gold == result.gold_delta
 
 
 def test_resolve_thief_steals():
-    player = make_player()
-    player.gold = 100
+    stats = make_stats()
     event = ThiefEvent()
-    rng = FakeRng(0.9)              # 0.9 >= 0.5 → не догнал, украл 10%
-    result = game.resolve_event(player, event, option_index=0, rng=rng)
+    rng = FakeRng(0.9)            # 0.9 >= 0.5 → украл 10%
+    result, new_gold, new_hp = game.resolve_event(stats, 100, event, option_index=0, rng=rng)
     assert result.gold_delta == -10
-    assert player.gold == 90
+    assert new_gold == 90
 
 
 def test_resolve_labyrinth_trap():
-    player = make_player()          # hp=45
+    stats = make_stats()          # hp=45
     event = LabyrinthEvent()
-    rng = FakeRng(0.99)             # correct = int(0.99*3) = 2; option_index=0 → ловушка
-    result = game.resolve_event(player, event, option_index=0, rng=rng)
+    rng = FakeRng(0.99)           # ловушка
+    result, new_gold, new_hp = game.resolve_event(stats, 0, event, option_index=0, rng=rng)
     assert result.hp_delta == -10
-    assert player.hp == 35
+    assert new_hp == 35
 
 
 def test_start_battle_generates_monster():
-    player, archetype = make_player(), make_archetype()
-    monster = game.start_battle(player, [archetype], FakeRng())
+    archetype = make_archetype()
+    monster = game.start_battle(1, [archetype], FakeRng())
     assert monster.name == 'Громила'
     assert monster.hp > 0
     assert monster.max_hp == monster.hp

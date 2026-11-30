@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from app.domain import combat
 from app.domain.monster import Monster
-from app.infrastructure.models import Player
 
 
 @dataclass
@@ -25,6 +24,17 @@ class Combatant:
 
 
 @dataclass
+class PlayerStats:
+    strength: int
+    agility: int
+    endurance: int
+    luck: int
+    accuracy: int
+    hp: int
+    trauma_count: int
+
+
+@dataclass
 class AttackResult:
     hit: bool
     damage: int
@@ -43,23 +53,8 @@ def monster_to_combatant(monster: Monster) -> Combatant:
     )
 
 
-def roll_attack(attacker: Combatant, defender: Combatant, rng: random.Random | None = None) -> AttackResult:
-    '''Один удар атакующего по защитнику. rng впрыскивается для тестов.'''
-    rng = rng or random.Random()
-
-    if rng.random() >= combat.hit_chance(attacker.accuracy, defender.agility):
-        return AttackResult(hit=False, damage=0, crit=False)
-
-    base = attacker.damage * rng.uniform(0.85, 1.15)          # разброс 0.85–1.15
-    crit = rng.random() < combat.crit_chance(attacker.luck)    # крит
-    if crit:
-        base *= 1.5
-    damage = combat.damage_after_mitigation(base, defender.armor, attacker.penetration)
-    return AttackResult(hit=True, damage=round(damage), crit=crit)
-
-
 def player_to_combatant(
-    player: Player,
+    player: PlayerStats,
     weapon_damage: float = 0.0,
     weapon_penetration: float = 0.0,
     armor: float = 0.0,
@@ -77,3 +72,18 @@ def player_to_combatant(
         penetration=weapon_penetration,
         luck=player.luck,
     )
+
+
+def roll_attack(attacker: Combatant, defender: Combatant, rng: random.Random | None = None) -> AttackResult:
+    '''Один удар атакующего по защитнику. rng впрыскивается для тестов.'''
+    rng = rng or random.Random()
+
+    if rng.random() >= combat.hit_chance(attacker.accuracy, defender.agility):
+        return AttackResult(hit=False, damage=0, crit=False)
+
+    base = attacker.damage * rng.uniform(0.85, 1.15)
+    crit = rng.random() < combat.crit_chance(attacker.luck)
+    if crit:
+        base *= 1.5
+    damage = combat.damage_after_mitigation(base, defender.armor, attacker.penetration)
+    return AttackResult(hit=True, damage=round(damage), crit=crit)

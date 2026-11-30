@@ -1,6 +1,14 @@
 from dataclasses import dataclass
 
-from app.infrastructure.models import Archetype
+@dataclass
+class Archetype:
+    key: str
+    name: str
+    hp_mod: float
+    damage_mod: float
+    armor_mod: float
+    agility_mod: float
+    accuracy_mod: float
 
 
 @dataclass
