@@ -81,7 +81,7 @@ async def research_handler(message: Message) -> None:
     event = pick_event()
     if event.options:
         await message.answer(event.description, keyboard=event_keyboard(event))
-        await message.answer('Выбери действие', keyboard=event_mode_keyboard())
+        await message.answer(player_status(player), keyboard=event_mode_keyboard())
     else:
         await message.answer(event.description, keyboard=floor_keyboard(player))
 
@@ -196,10 +196,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
         return
 
     result, player = await services.resolve_and_apply(vk_id, key, option_index)
-    await event.edit_message(
-        f'{result.text}\n\n{player_status(player)}',
-        keyboard=floor_keyboard(player),
-    )
+    await event.edit_message(result.text, keyboard=floor_keyboard(player))
 
 
 async def resurrect_later(vk_id: int, seconds: int = 300) -> None:
