@@ -17,7 +17,7 @@ ITEMS = [
     {'key': 'body_t1', 'name': 'Кожаный доспех', 'type': 'armor_body', 'tier': 1, 'effects': {'armor': 3}},
     {'key': 'body_t2', 'name': 'Стальной доспех', 'type': 'armor_body', 'tier': 2, 'effects': {'armor': 8}},
     {'key': 'potion_hp', 'name': 'Зелье лечения', 'type': 'consumable', 'tier': 1, 'effects': {'heal_percent': 100}},
-    {'key': 'food_bread', 'name': 'Хлеб', 'type': 'food', 'tier': 1, 'effects': {'satiety': 25}},
+    {'key': 'food_bread', 'name': 'Хлеб', 'type': 'food', 'tier': 1, 'effects': {'satiety': 100}},
     {'key': 'artifact_stat', 'name': 'Артефакт', 'type': 'artifact', 'tier': 1, 'effects': {'stat_bonus': 1}},
 ]
 

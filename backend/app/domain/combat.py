@@ -38,13 +38,13 @@ def escape_chance(player_agility: float, monster_agility: float) -> float:
     return clamp(0.5 + (player_agility - monster_agility) * 0.02, 0.20, 0.80)
 
 
+def sneak_chance(player_agility: float, monster_agility: float) -> float:
+    '''Шанс прокрасться: clamp(0.5 + (Ловк_игрока − Ловк_монстра) × 0.02, 0.20, 0.80).'''
+    return clamp(0.5 + (player_agility - monster_agility) * 0.02, 0.20, 0.80)
+
+
 def max_hp(endurance: int, trauma_count: int = 0) -> int:
     '''Макс HP: (20 + Выносливость × 5); каждая травма −5%, но не ниже 5% базы.'''
     base = 20 + endurance * 5
     multiplier = max(0.05, 1.0 - trauma_count * 0.05)
     return max(1, round(base * multiplier))
-
-
-def sneak_chance(player_agility: float, monster_agility: float) -> float:
-    '''Шанс прокрасться: clamp(0.5 + (Ловк_игрока − Ловк_монстра) × 0.02, 0.20, 0.80).'''
-    return clamp(0.5 + (player_agility - monster_agility) * 0.02, 0.20, 0.80)

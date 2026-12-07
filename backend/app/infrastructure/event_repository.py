@@ -9,6 +9,7 @@ class EventRepository:
 
     async def set_pending(self, vk_id: int) -> None:
         await redis_client.set(self._key(vk_id), '1')
+
     async def is_pending(self, vk_id: int) -> bool:
         return bool(await redis_client.exists(self._key(vk_id)))
 

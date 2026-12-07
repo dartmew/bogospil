@@ -81,3 +81,18 @@ def death_keyboard() -> str:
     kb = Keyboard(inline=False)
     kb.add(Text('Персонаж'))
     return kb.get_json()
+
+
+def tavern_keyboard() -> str:
+    '''Таверна: поесть или вернуться в город.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Поесть'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('В город'))
+        .get_json()
+    )
+
+
+def empty_inline_keyboard() -> str:
+    '''Пустая инлайн-клавиатура — убирает кнопки события.'''
+    return Keyboard(inline=True).get_json()

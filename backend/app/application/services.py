@@ -14,6 +14,7 @@ from app.infrastructure.models import Archetype as ORMArchetype, Player
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
+from app.infrastructure.action_repository import ActionRepository
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -68,8 +69,42 @@ async def get_player(vk_id: int) -> Player | None:
         return await repo.get_by_vk_id(vk_id)
 
 
+async def try_start_action(vk_id: int, satiety_cost: int = 0) -> tuple[str | None, Player, int]:
+    '''Атомарная попытка начать действие. Возвращает (причина | None, player, delay).'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        if await EventRepository().is_pending(vk_id):
+            return 'event', player, 0
+        delay = game.action_delay(player.satiety)
+        if not await ActionRepository().try_claim(vk_id, delay):
+            return 'action', player, 0
+        if satiety_cost:
+            player.satiety = max(0, player.satiety - satiety_cost)
+            await repo.save(player)
+    return None, player, delay
+
+
+async def is_busy(vk_id: int) -> bool:
+    return await ActionRepository().is_busy(vk_id)
+
+
+async def set_event_pending(vk_id: int) -> None:
+    await EventRepository().set_pending(vk_id)
+
+
+async def clear_event_pending(vk_id: int) -> None:
+    await EventRepository().clear(vk_id)
+
+
+async def is_battling(vk_id: int) -> bool:
+    return await BattleRepository().get(vk_id) is not None
+
+
 async def move_up(vk_id: int) -> tuple[bool, Player]:
-    '''Выше — подъём. Возвращает (поднялся?, player).'''
+    '''Выше — подъём.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
@@ -83,7 +118,7 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
 
 
 async def move_down(vk_id: int) -> tuple[bool, Player]:
-    '''Ниже — спуск. Возвращает (спустился?, player).'''
+    '''Ниже — спуск.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
@@ -94,23 +129,6 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
             player.current_floor -= 1
             await repo.save(player)
         return moved, player
-
-
-async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tuple[EventResult, Player]:
-    '''Применить исход не-боевого события. Возвращает (result, player).'''
-    event = EVENTS_BY_KEY[event_key]()
-    async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
-        result, new_gold, new_hp = game.resolve_event(
-            to_player_stats(player), player.gold, event, option_index,
-        )
-        player.gold = new_gold
-        player.hp = new_hp
-        await repo.save(player)
-    return result, player
 
 
 async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
@@ -132,12 +150,29 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
 
 
 async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
-    '''Прокрасться. Возвращает (успех, player, monster).'''
     player, monster = await _generate_monster(vk_id)
+    player = await spend_satiety(vk_id, 2)   # стоимость прокрадывания
     success = game.try_sneak(to_player_stats(player), monster)
     if not success:
         await BattleRepository().save(vk_id, monster)
     return success, player, monster
+
+
+async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tuple[EventResult, Player]:
+    '''Применить исход не-боевого события.'''
+    event = EVENTS_BY_KEY[event_key]()
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        result, new_gold, new_hp = game.resolve_event(
+            to_player_stats(player), player.gold, event, option_index,
+        )
+        player.gold = new_gold
+        player.hp = new_hp
+        await repo.save(player)
+    return result, player
 
 
 async def do_attack(vk_id: int) -> BattleTurn:
@@ -199,9 +234,12 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
+        
+        player.satiety = max(0, player.satiety - 5)
 
         if game.try_flee(to_player_stats(player), monster):
             await battle_repo.delete(vk_id)
+            await repo.save(player)
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
         monster_hit, new_player_hp = game.monster_attack(to_player_stats(player), monster)
@@ -221,13 +259,11 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
 
 async def death_remaining(vk_id: int) -> int | None:
-    '''Осталось секунд «мёртвости», или None.'''
     return await DeathRepository().remaining(vk_id)
 
 
 async def rest_player(vk_id: int) -> tuple[str, Player]:
-    '''Отдых: воскрешает после смерти (если блок истёк) или восстанавливает HP.
-    Возвращает (статус, player): 'dead' | 'full' | 'rested'.'''
+    '''Отдых: возвращает (статус, player): 'dead' | 'full' | 'rested'.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
@@ -243,13 +279,12 @@ async def rest_player(vk_id: int) -> tuple[str, Player]:
             return 'full', player
 
         player.hp = max_hp
-        player.satiety = min(100, player.satiety + 30)
         await repo.save(player)
         return 'rested', player
 
 
 async def resurrect_player(vk_id: int) -> Player | None:
-    '''Воскресить: если мёртв (HP=0), восстановить HP. Возвращает player или None.'''
+    '''Воскресить: если мёртв (HP=0), восстановить HP.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
@@ -260,29 +295,30 @@ async def resurrect_player(vk_id: int) -> Player | None:
         return player
 
 
-async def can_research(vk_id: int) -> tuple[str | None, Player]:
-    '''Проверка перед «Исследовать»: возвращает (причина_блока | None, player).'''
+async def eat_food(vk_id: int) -> tuple[str, Player]:
+    '''Поесть: −15 золота, полная сытость. Возвращает (статус, player): 'full' | 'no_gold' | 'ok'.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             player = await repo.create(vk_id)
-        if await EventRepository().is_pending(vk_id):
-            return 'busy', player
-        if player.satiety < 5:
-            return 'hungry', player
-        player.satiety = max(0, player.satiety - 5)
+        if player.satiety >= 100:
+            return 'full', player
+        if player.gold < 15:
+            return 'no_gold', player
+        player.gold -= 15
+        player.satiety = 100
         await repo.save(player)
-        return None, player
+        return 'ok', player
 
 
-async def set_event_pending(vk_id: int) -> None:
-    await EventRepository().set_pending(vk_id)
-
-
-async def clear_event_pending(vk_id: int) -> None:
-    await EventRepository().clear(vk_id)
-
-
-async def is_battling(vk_id: int) -> bool:
-    return await BattleRepository().get(vk_id) is not None
+async def spend_satiety(vk_id: int, amount: int) -> Player:
+    '''Списать сытость. Возвращает обновлённого игрока.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        player.satiety = max(0, player.satiety - amount)
+        await repo.save(player)
+        return player

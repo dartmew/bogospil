@@ -68,3 +68,14 @@ def try_sneak(stats: PlayerStats, monster: Combatant, rng: random.Random | None 
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
     return rng.random() < combat.sneak_chance(player_c.agility, monster.agility)
+
+
+def action_delay(satiety: int) -> int:
+    '''Задержка действия по сытости (секунды).'''
+    if satiety >= 60:
+        return 2
+    if satiety >= 30:
+        return 5
+    if satiety >= 1:
+        return 25
+    return 90
