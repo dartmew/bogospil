@@ -1,0 +1,41 @@
+import bridge from '@vkontakte/vk-bridge';
+
+export interface Player {
+  vk_id: number;
+  max_floor: number;
+  current_floor: number;
+  strength: number;
+  agility: number;
+  endurance: number;
+  luck: number;
+  accuracy: number;
+  concentration: number;
+  hp: number;
+  max_hp: number;
+  satiety: number;
+  gold: number;
+  reputation: number;
+  trophies: number;
+  trauma_count: number;
+}
+
+const DEV_VK_ID = 858864694;
+
+export async function getVkId(): Promise<number> {
+  try {
+    const data = await Promise.race([
+      bridge.send('VKWebAppGetLaunchParams'),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('not in VK')), 1000)),
+    ]);
+    return (data as { vk_user_id: number }).vk_user_id;
+  } catch {
+    return DEV_VK_ID;
+  }
+}
+
+export async function fetchPlayer(): Promise<Player> {
+  const vkId = await getVkId();
+  const res = await fetch(`/players/${vkId}`);
+  if (!res.ok) throw new Error('Player not found');
+  return res.json();
+}

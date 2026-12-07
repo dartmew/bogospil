@@ -1,6 +1,6 @@
-@'
 # Секреты
 .env
+.env.*
 *.key
 *.pem
 
@@ -25,7 +25,6 @@ Thumbs.db
 
 # Логи
 *.log
-'@ | Set-Content .gitignore -Encoding UTF8
 
-#VK
+# VK
 .vkbottle/
