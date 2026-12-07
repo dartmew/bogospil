@@ -3,8 +3,8 @@ import logging
 
 logging.basicConfig(level=logging.INFO)
 
-from app.adapters.bot import bot
-from app.adapters import handlers  # noqa: F401
+from app.adapters.vkbot.bot import bot
+from app.adapters.vkbot import handlers  # noqa: F401
 
 
 async def main() -> None:

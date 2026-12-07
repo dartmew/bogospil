@@ -6,9 +6,9 @@ from vkbottle.bot import Message, MessageEvent
 
 from app.application import services
 from app.application.game import pick_event
-from app.adapters.bot import bot
-from app.adapters.helpers import battle_status, format_attack, player_status, chapel_menu
-from app.adapters.keyboards import (
+from app.adapters.vkbot.bot import bot
+from app.adapters.vkbot.helpers import battle_status, format_attack, player_status, chapel_menu
+from app.adapters.vkbot.keyboards import (
     battle_keyboard, city_keyboard, death_keyboard, event_keyboard,
     floor_keyboard, start_keyboard, tavern_keyboard, guild_keyboard,
     confirm_flee_keyboard, rest_keyboard, chapel_keyboard, confirm_trauma_keyboard,
