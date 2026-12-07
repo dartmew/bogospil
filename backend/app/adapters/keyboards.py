@@ -38,8 +38,8 @@ def floor_keyboard(player: Player) -> str:
         Keyboard(one_time=False, inline=False)
         .add(Text('Исследовать'), color=KeyboardButtonColor.POSITIVE)
         .row()
-        .add(Text('Выше'), color=up_color)
         .add(Text('Ниже'), color=down_color)
+        .add(Text('Выше'), color=up_color)
         .row()
         .add(Text('Портал'), color=KeyboardButtonColor.POSITIVE)
         .add(Text('Отдых'), color=KeyboardButtonColor.PRIMARY)
@@ -76,6 +76,25 @@ def battle_keyboard() -> str:
     )
 
 
+def confirm_flee_keyboard() -> str:
+    '''Подтверждение побега.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Подтвердить'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Отмена'), color=KeyboardButtonColor.NEGATIVE)
+        .get_json()
+    )
+
+
+def rest_keyboard() -> str:
+    '''Во время отдыха.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Прервать отдых'), color=KeyboardButtonColor.NEGATIVE)
+        .get_json()
+    )
+
+
 def death_keyboard() -> str:
     '''После смерти — только кнопка «Персонаж».'''
     kb = Keyboard(inline=False)
@@ -91,8 +110,3 @@ def tavern_keyboard() -> str:
         .add(Text('В город'))
         .get_json()
     )
-
-
-def empty_inline_keyboard() -> str:
-    '''Пустая инлайн-клавиатура — убирает кнопки события.'''
-    return Keyboard(inline=True).get_json()

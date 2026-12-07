@@ -13,3 +13,10 @@ class ActionRepository:
 
     async def is_busy(self, vk_id: int) -> bool:
         return bool(await redis_client.exists(self._key(vk_id)))
+
+
+    async def set_busy(self, vk_id: int, ttl: int) -> None:
+        await redis_client.set(self._key(vk_id), '1', ex=ttl)
+
+    async def clear(self, vk_id: int) -> None:
+        await redis_client.delete(self._key(vk_id))

@@ -103,6 +103,14 @@ async def is_battling(vk_id: int) -> bool:
     return await BattleRepository().get(vk_id) is not None
 
 
+async def get_battle(vk_id: int) -> tuple[Player, Combatant] | None:
+    '''Возвращает (player, monster) для активного боя, или None.'''
+    monster = await BattleRepository().get(vk_id)
+    if monster is None:
+        return None
+    return await get_or_create_player(vk_id), monster
+
+
 async def move_up(vk_id: int) -> tuple[bool, Player]:
     '''Выше — подъём.'''
     async with async_session() as session:
@@ -262,25 +270,40 @@ async def death_remaining(vk_id: int) -> int | None:
     return await DeathRepository().remaining(vk_id)
 
 
-async def rest_player(vk_id: int) -> tuple[str, Player]:
-    '''Отдых: возвращает (статус, player): 'dead' | 'full' | 'rested'.'''
+async def start_rest(vk_id: int) -> tuple[str, Player, int]:
+    '''Начать отдых. Возвращает (статус, player, delay): 'dead' | 'full' | 'resting'.'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             player = await repo.create(vk_id)
-
         remaining = await DeathRepository().remaining(vk_id)
         if remaining is not None:
-            return 'dead', player
-
+            return 'dead', player, 0
         max_hp = combat.max_hp(player.endurance, player.trauma_count)
         if player.hp >= max_hp:
-            return 'full', player
+            return 'full', player, 0
+        hp_pct = round(player.hp / max_hp * 100)
+    delay = 5 + (100 - hp_pct) // 10
+    await ActionRepository().set_busy(vk_id, delay)
+    return 'resting', player, delay
 
+
+async def complete_rest(vk_id: int) -> Player | None:
+    '''Завершить отдых: восстановить HP.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            return None
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
         player.hp = max_hp
         await repo.save(player)
-        return 'rested', player
+        return player
+
+
+async def cancel_rest(vk_id: int) -> None:
+    await ActionRepository().clear(vk_id)
 
 
 async def resurrect_player(vk_id: int) -> Player | None:
@@ -322,3 +345,7 @@ async def spend_satiety(vk_id: int, amount: int) -> Player:
         player.satiety = max(0, player.satiety - amount)
         await repo.save(player)
         return player
+
+
+async def is_event_pending(vk_id: int) -> bool:
+    return await EventRepository().is_pending(vk_id)

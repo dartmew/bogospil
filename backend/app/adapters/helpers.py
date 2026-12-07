@@ -4,14 +4,16 @@ from app.infrastructure.models import Player
 
 
 def player_status(player: Player) -> str:
-    '''Единый статус-футер этажа.'''
     max_hp = combat.max_hp(player.endurance, player.trauma_count)
     hp_pct = round(player.hp / max_hp * 100) if max_hp else 0
-    return (
+    text = (
         f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})\n'
         f'💀 {player.trophies} · ⭐ {player.reputation} · 🪙 {player.gold}\n'
         f'❤️ {player.hp}/{max_hp} ({hp_pct}%) · 🍖 {player.satiety}%'
     )
+    if max_hp and player.hp / max_hp < 0.3:
+        text += '\n⚠️ Стоит отдохнуть, чтобы восстановить здоровье.'
+    return text
 
 
 def battle_status(player: Player, monster: Combatant) -> str:
