@@ -123,3 +123,23 @@ def guild_keyboard() -> str:
         .add(Text('В город'))
         .get_json()
     )
+
+
+def chapel_keyboard() -> str:
+    '''Часовня: снять травмы.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Снять травмы'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('В город'))
+        .get_json()
+    )
+
+
+def confirm_trauma_keyboard() -> str:
+    '''Подтверждение снятия травм.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Да'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Нет'), color=KeyboardButtonColor.NEGATIVE)
+        .get_json()
+    )

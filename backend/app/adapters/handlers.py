@@ -7,11 +7,11 @@ from vkbottle.bot import Message, MessageEvent
 from app.application import services
 from app.application.game import pick_event
 from app.adapters.bot import bot
-from app.adapters.helpers import battle_status, format_attack, player_status
+from app.adapters.helpers import battle_status, format_attack, player_status, chapel_menu
 from app.adapters.keyboards import (
     battle_keyboard, city_keyboard, death_keyboard, event_keyboard,
     floor_keyboard, start_keyboard, tavern_keyboard, guild_keyboard,
-    confirm_flee_keyboard, rest_keyboard,
+    confirm_flee_keyboard, rest_keyboard, chapel_keyboard, confirm_trauma_keyboard,
 )
 
 
@@ -158,11 +158,6 @@ async def research_handler(message: Message) -> None:
     else:
         kb = floor_keyboard(player)
     await message.answer(event.description, keyboard=kb)
-
-
-@bot.on.message(text=['Часовня'])
-async def city_placeholder(message: Message) -> None:
-    await message.answer('Скоро будет доступно.', keyboard=city_keyboard())
 
 
 @bot.on.message(text='В город')
@@ -433,6 +428,68 @@ async def buy_stat_handler(message: Message) -> None:
     else:
         text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
     await message.answer(text, keyboard=guild_keyboard())
+
+
+@bot.on.message(text='Часовня')
+async def chapel_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    player = await services.get_or_create_player(message.from_id)
+    free = await services.is_trauma_free_available(message.from_id)
+    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard())
+
+
+@bot.on.message(text='Снять травмы')
+async def confirm_remove_trauma_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    player = await services.get_or_create_player(message.from_id)
+    if player.trauma_count <= 0:
+        await message.answer('У тебя нет травм.', keyboard=chapel_keyboard())
+        return
+    await message.answer('Точно снять все травмы?', keyboard=confirm_trauma_keyboard())
+
+
+@bot.on.message(text='Да')
+async def remove_trauma_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    status, player = await services.remove_trauma(message.from_id)
+    if status == 'no_trauma':
+        result = 'У тебя нет травм.'
+    elif status == 'no_reputation':
+        result = 'Не хватает репутации (нужно 50).'
+    elif status == 'free':
+        result = 'Ты снял все травмы бесплатно. Здоровье восстановлено.'
+    else:  # 'paid'
+        result = 'Ты снял все травмы за 50 ⭐. Здоровье восстановлено.'
+    free = await services.is_trauma_free_available(message.from_id)
+    await message.answer(f'{result}\n\n{chapel_menu(player, free)}', keyboard=chapel_keyboard())
+
+
+@bot.on.message(text='Нет')
+async def cancel_remove_trauma_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    player = await services.get_or_create_player(message.from_id)
+    free = await services.is_trauma_free_available(message.from_id)
+    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard())
 
 
 @bot.on.message()

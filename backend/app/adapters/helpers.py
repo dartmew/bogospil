@@ -38,3 +38,17 @@ def format_attack(result: AttackResult, attacker: str, action: str, defender: st
         return f'❌ {attacker} · {action}: промах\n'
     text = f'{attacker} · {action} → {defender}: {result.damage} урона\n'
     return f'💥 КРИТ! {text}\n' if result.crit else text
+
+
+def chapel_menu(player: Player, free_available: bool) -> str:
+    '''Меню часовни.'''
+    trauma_line = f'☠️ Травм: {player.trauma_count}'
+    if player.trauma_count > 0:
+        trauma_line += f' (−{player.trauma_count * 5}% к макс. HP)'
+    cost_line = 'Сейчас: бесплатно ✅' if free_available else 'Сейчас: 50 ⭐ (бесплатно — раз в 12 ч)'
+    return (
+        f'Ты в часовне. Молитва снимает все травмы.\n'
+        f'{trauma_line}\n'
+        f'⭐ У тебя: {player.reputation}\n\n'
+        f'{cost_line}'
+    )

@@ -15,6 +15,7 @@ from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
 from app.infrastructure.action_repository import ActionRepository
+from app.infrastructure.trauma_repository import TraumaRepository
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -386,3 +387,32 @@ def apply_death_penalty(player: Player) -> str | None:
             setattr(player, stat, current - 1)
             return STAT_DISPLAY[stat]
     return None
+
+
+async def is_trauma_free_available(vk_id: int) -> bool:
+    return await TraumaRepository().is_free_available(vk_id)
+
+
+async def remove_trauma(vk_id: int) -> tuple[str, Player]:
+    '''Снять все травмы: раз в 12 часов бесплатно, иначе за 50 репутации.
+    Возвращает (статус, player): 'free' | 'paid' | 'no_trauma' | 'no_reputation'.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        if player.trauma_count <= 0:
+            return 'no_trauma', player
+        if await TraumaRepository().is_free_available(vk_id):
+            player.trauma_count = 0
+            player.hp = combat.max_hp(player.endurance, 0)
+            await repo.save(player)
+            await TraumaRepository().mark_free_used(vk_id)
+            return 'free', player
+        if player.reputation < 50:
+            return 'no_reputation', player
+        player.reputation -= 50
+        player.trauma_count = 0
+        player.hp = combat.max_hp(player.endurance, 0)
+        await repo.save(player)
+        return 'paid', player
