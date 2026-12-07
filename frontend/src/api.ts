@@ -112,3 +112,21 @@ export async function fetchSkills(): Promise<{ slots: SkillSlotOut[] }> {
   if (!res.ok) throw new Error('Skills not found');
   return res.json();
 }
+
+export async function equipItem(slot: string, itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/equipment/${slot}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item_id: itemId }),
+  });
+}
+
+export async function unequipItem(slot: string): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/equipment/${slot}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item_id: null }),
+  });
+}

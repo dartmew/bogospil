@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Div, Group, Header, SimpleCell, Spinner } from '@vkontakte/vkui';
+import { Avatar, Div, Group, Spinner } from '@vkontakte/vkui';
 import { fetchPlayer, getVkUser } from '../api';
 import type { Player, VkUser } from '../api';
 
