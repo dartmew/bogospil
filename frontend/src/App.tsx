@@ -4,6 +4,7 @@ import {
   SplitCol, SplitLayout, Tabbar, TabbarItem, View,
 } from '@vkontakte/vkui';
 import Character from './pages/Character';
+import Inventory from './pages/Inventory';
 
 const PANELS = { character: 'character', inventory: 'inventory', skills: 'skills' };
 
@@ -16,32 +17,14 @@ export default function App() {
         <AppRoot>
           <SplitLayout>
             <SplitCol>
-              <View activePanel={activePanel}>
-                <Panel id={PANELS.character}>
-                  <PanelHeader>Персонаж</PanelHeader>
+              <View activePanel='main'>
+                <Panel id='main'>
+                  <PanelHeader>Профиль</PanelHeader>
                   <Character />
-                </Panel>
-                <Panel id={PANELS.inventory}>
-                  <PanelHeader>Инвентарь</PanelHeader>
-                  <div style={{ padding: 16 }}>Скоро</div>
-                </Panel>
-                <Panel id={PANELS.skills}>
-                  <PanelHeader>Навыки</PanelHeader>
-                  <div style={{ padding: 16 }}>Скоро</div>
+                  <Inventory />
                 </Panel>
               </View>
             </SplitCol>
-            <Tabbar>
-              <TabbarItem selected={activePanel === PANELS.character} onClick={() => setActivePanel(PANELS.character)}>
-                Персонаж
-              </TabbarItem>
-              <TabbarItem selected={activePanel === PANELS.inventory} onClick={() => setActivePanel(PANELS.inventory)}>
-                Инвентарь
-              </TabbarItem>
-              <TabbarItem selected={activePanel === PANELS.skills} onClick={() => setActivePanel(PANELS.skills)}>
-                Навыки
-              </TabbarItem>
-            </Tabbar>
           </SplitLayout>
         </AppRoot>
       </AdaptivityProvider>

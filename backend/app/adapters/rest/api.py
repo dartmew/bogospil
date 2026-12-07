@@ -34,7 +34,7 @@ SLOT_TO_TYPE = {
 router = APIRouter(prefix='/players', tags=['players'])
 
 
-def _player_out(player: Player) -> PlayerOut:
+def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0) -> PlayerOut:
     return PlayerOut(
         vk_id=player.vk_id,
         max_floor=player.max_floor,
@@ -52,7 +52,40 @@ def _player_out(player: Player) -> PlayerOut:
         reputation=player.reputation,
         trophies=player.trophies,
         trauma_count=player.trauma_count,
+        attack=attack,
+        armor=armor,
+        penetration=penetration,
     )
+
+
+@router.get('/{vk_id}', response_model=PlayerOut)
+async def get_player(vk_id: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        eq_rows = (await session.execute(
+            select(EquipmentSlot, Item)
+            .outerjoin(Item, EquipmentSlot.item_id == Item.id)
+            .where(EquipmentSlot.player_id == player.id)
+        )).all()
+
+        weapon_damage = 0
+        penetration = 0
+        armor = 0
+        for slot, item in eq_rows:
+            if item is None:
+                continue
+            effects = item.effects or {}
+            if slot.slot == 'weapon':
+                weapon_damage += effects.get('damage', 0)
+                penetration += effects.get('penetration', 0)
+            elif slot.slot in ('head', 'body', 'legs', 'feet', 'hands'):
+                armor += effects.get('armor', 0)
+
+        attack = player.strength * 2 + weapon_damage
+        return _player_out(player, attack=attack, armor=armor, penetration=penetration)
 
 
 async def _ensure_skill_slots(session, player_id: int) -> None:

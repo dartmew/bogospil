@@ -18,6 +18,9 @@ class PlayerOut(BaseModel):
     reputation: int
     trophies: int
     trauma_count: int
+    attack: int
+    armor: int
+    penetration: int
 
 
 class ItemOut(BaseModel):

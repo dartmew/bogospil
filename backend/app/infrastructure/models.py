@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text, func, Boolean
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,6 +52,7 @@ class Item(Base):
     tier: Mapped[int] = mapped_column(Integer, default=1)
     effects: Mapped[dict] = mapped_column(JSONB, default=dict)  # {"damage": 5, "armor": 3, "heal_percent": 100, ...}
     description: Mapped[str] = mapped_column(Text, default='')
+    stackable: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Skill(Base):
