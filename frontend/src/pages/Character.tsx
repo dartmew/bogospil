@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Div, Group, Spinner } from '@vkontakte/vkui';
+import { Avatar, Div, Spinner } from '@vkontakte/vkui';
 import { fetchPlayer, getVkUser } from '../api';
 import type { Player, VkUser } from '../api';
 
@@ -20,7 +20,7 @@ export default function Character() {
 
   return (
     <>
-      <Group>
+
         <Div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <Avatar size={72} src={user?.photo_100}>{name.charAt(0)}</Avatar>
           <div>
@@ -30,9 +30,9 @@ export default function Character() {
             </div>
           </div>
         </Div>
-      </Group>
 
-      <Group>
+
+
         <Div>
           <div style={{ background: 'var(--vkui--color_background_secondary)', borderRadius: 12, padding: 12 }}>
             {/* Валюты */}
@@ -68,7 +68,7 @@ export default function Character() {
             </div>
           </div>
         </Div>
-      </Group>
+
     </>
   );
 }
