@@ -108,3 +108,8 @@ def test_start_guardian_battle():
     assert monster.is_guardian is True
     assert monster.hp > 0
     assert monster.name.startswith('Хранитель')
+
+
+def test_try_sneak_success():
+    stats, monster = make_stats(), make_monster()
+    assert game.try_sneak(stats, monster, FakeRng(0.0)) is True

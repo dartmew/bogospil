@@ -61,3 +61,10 @@ def try_flee(stats: PlayerStats, monster: Combatant, rng: random.Random | None =
 def start_guardian_battle(floor: int) -> Combatant:
     '''Генерирует Хранителя этажа для боя.'''
     return monster_to_combatant(generate_guardian(floor))
+
+
+def try_sneak(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
+    '''Прокрасться мимо врага. True — удалось.'''
+    rng = rng or random.Random()
+    player_c = player_to_combatant(stats)
+    return rng.random() < combat.sneak_chance(player_c.agility, monster.agility)

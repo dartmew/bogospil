@@ -8,8 +8,8 @@ class BattleRepository:
     def _key(self, vk_id: int) -> str:
         return f'battle:{vk_id}'
 
-    async def save(self, vk_id: int, monster: Combatant, ttl: int = 1800) -> None:
-        await redis_client.set(self._key(vk_id), json.dumps(monster.__dict__), ex=ttl)
+    async def save(self, vk_id: int, monster: Combatant) -> None:
+        await redis_client.set(self._key(vk_id), json.dumps(monster.__dict__))
 
     async def get(self, vk_id: int) -> Combatant | None:
         raw = await redis_client.get(self._key(vk_id))

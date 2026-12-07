@@ -6,13 +6,14 @@ import random
 from app.application import game
 from app.domain import combat
 from app.domain.engine import AttackResult, Combatant, PlayerStats
-from app.domain.events import ALL_EVENTS, AttackEvent, EventResult
+from app.domain.events import ALL_EVENTS, EventResult
 from app.domain.monster import Archetype as DomainArchetype
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.models import Archetype as ORMArchetype, Player
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
+from app.infrastructure.event_repository import EventRepository
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -95,19 +96,6 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
         return moved, player
 
 
-async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
-    '''Начать бой: 10% — Хранитель, иначе обычный монстр.'''
-    player = await get_or_create_player(vk_id)
-    if random.random() < 0.1:
-        monster = game.start_guardian_battle(player.current_floor)
-    else:
-        async with async_session() as session:
-            orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
-            monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
-    await BattleRepository().save(vk_id, monster)
-    return player, monster
-
-
 async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tuple[EventResult, Player]:
     '''Применить исход не-боевого события. Возвращает (result, player).'''
     event = EVENTS_BY_KEY[event_key]()
@@ -123,6 +111,33 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
         player.hp = new_hp
         await repo.save(player)
     return result, player
+
+
+async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
+    player = await get_or_create_player(vk_id)
+    if random.random() < 0.1:
+        monster = game.start_guardian_battle(player.current_floor)
+    else:
+        async with async_session() as session:
+            orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
+            monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
+    return player, monster
+
+
+async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
+    '''Сражаться: начать бой.'''
+    player, monster = await _generate_monster(vk_id)
+    await BattleRepository().save(vk_id, monster)
+    return player, monster
+
+
+async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
+    '''Прокрасться. Возвращает (успех, player, monster).'''
+    player, monster = await _generate_monster(vk_id)
+    success = game.try_sneak(to_player_stats(player), monster)
+    if not success:
+        await BattleRepository().save(vk_id, monster)
+    return success, player, monster
 
 
 async def do_attack(vk_id: int) -> BattleTurn:
@@ -228,6 +243,7 @@ async def rest_player(vk_id: int) -> tuple[str, Player]:
             return 'full', player
 
         player.hp = max_hp
+        player.satiety = min(100, player.satiety + 30)
         await repo.save(player)
         return 'rested', player
 
@@ -242,3 +258,31 @@ async def resurrect_player(vk_id: int) -> Player | None:
         player.hp = combat.max_hp(player.endurance, player.trauma_count)
         await repo.save(player)
         return player
+
+
+async def can_research(vk_id: int) -> tuple[str | None, Player]:
+    '''Проверка перед «Исследовать»: возвращает (причина_блока | None, player).'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        if await EventRepository().is_pending(vk_id):
+            return 'busy', player
+        if player.satiety < 5:
+            return 'hungry', player
+        player.satiety = max(0, player.satiety - 5)
+        await repo.save(player)
+        return None, player
+
+
+async def set_event_pending(vk_id: int) -> None:
+    await EventRepository().set_pending(vk_id)
+
+
+async def clear_event_pending(vk_id: int) -> None:
+    await EventRepository().clear(vk_id)
+
+
+async def is_battling(vk_id: int) -> bool:
+    return await BattleRepository().get(vk_id) is not None

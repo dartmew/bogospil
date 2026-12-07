@@ -44,7 +44,10 @@ class AttackEvent(ResearchEvent):
     key = 'attack'
     weight = 25
     description = 'Из темноты выскакивает враг!'
-    options = (EventOption('Сражаться', 'battle'),)
+    options = (
+        EventOption('Сражаться', 'battle'),
+        EventOption('Прокрасться', 'sneak'),
+    )
 
     def resolve(self, rng, gold=0, option_index=0):
         return EventResult(text=self.description, start_battle=True)

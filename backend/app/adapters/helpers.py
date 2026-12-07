@@ -3,19 +3,14 @@ from app.domain.engine import AttackResult, Combatant
 from app.infrastructure.models import Player
 
 
-def satiety_bar(satiety: int) -> str:
-    '''Шкала сытости (0–100)'''
-    filled = max(0, min(10, round(satiety / 10)))
-    return '■' * filled + '□' * (10 - filled)
-
-
 def player_status(player: Player) -> str:
-    '''Строка статуса персонажа.'''
+    '''Единый статус-футер этажа.'''
     max_hp = combat.max_hp(player.endurance, player.trauma_count)
+    hp_pct = round(player.hp / max_hp * 100) if max_hp else 0
     return (
-        f'💀  {player.trophies}\n'
-        f'💚  {player.hp}/{max_hp}\n'
-        f'🍖 {satiety_bar(player.satiety)}\n'
+        f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})\n'
+        f'💀 {player.trophies} · ⭐ {player.reputation} · 🪙 {player.gold}\n'
+        f'❤️ {player.hp}/{max_hp} ({hp_pct}%) · 🍖 {player.satiety}%'
     )
 
 
