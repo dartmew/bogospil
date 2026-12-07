@@ -10,7 +10,7 @@ from app.adapters.bot import bot
 from app.adapters.helpers import battle_status, format_attack, player_status
 from app.adapters.keyboards import (
     battle_keyboard, city_keyboard, death_keyboard, event_keyboard,
-    floor_keyboard, start_keyboard, tavern_keyboard,
+    floor_keyboard, start_keyboard, tavern_keyboard, guild_keyboard,
     confirm_flee_keyboard, rest_keyboard,
 )
 
@@ -160,7 +160,7 @@ async def research_handler(message: Message) -> None:
     await message.answer(event.description, keyboard=kb)
 
 
-@bot.on.message(text=['Гильдия', 'Часовня'])
+@bot.on.message(text=['Часовня'])
 async def city_placeholder(message: Message) -> None:
     await message.answer('Скоро будет доступно.', keyboard=city_keyboard())
 
@@ -221,11 +221,7 @@ async def tavern_handler(message: Message) -> None:
         return
     if await blocked_while_busy(message):
         return
-    player = await services.get_or_create_player(message.from_id)
-    await message.answer(
-        f'Ты в таверне. Хлеб: полная сытость за 15 золота.\n\n{player_status(player)}',
-        keyboard=tavern_keyboard(),
-    )
+    await message.answer('Ты в таверне. Хлеб: полная сытость за 15 золота.', keyboard=tavern_keyboard())
 
 
 @bot.on.message(text='Поесть')
@@ -242,7 +238,7 @@ async def eat_handler(message: Message) -> None:
     elif status == 'no_gold':
         text = 'Не хватает золота (нужно 15).'
     else:
-        text = f'Ты съел хлеб и наелся досыта.\n\n{player_status(player)}'
+        text = 'Ты съел хлеб и наелся досыта.'
     await message.answer(text, keyboard=tavern_keyboard())
 
 
@@ -275,9 +271,14 @@ async def attack_handler(message: Message) -> None:
             text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
         kb = floor_keyboard(turn.player)
     elif turn.defeat:
-        text = f'{log}\n☠️ Ты погиб. Смерть оставила шрам. Воскреснешь через 5 минут.\n\n{player_status(turn.player)}'
-        kb = death_keyboard()
+        lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
+        await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
+        await message.answer(
+            f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
+            keyboard=death_keyboard(),
+        )
         asyncio.create_task(resurrect_later(message.from_id))
+        return
     else:
         text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
         kb = battle_keyboard()
@@ -304,9 +305,14 @@ async def confirm_flee_handler(message: Message) -> None:
     else:
         log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
         if turn.defeat:
-            text = f'{log}\n☠️ Ты погиб. Смерть оставила шрам. Воскреснешь через 5 минут.\n\n{player_status(turn.player)}'
-            kb = death_keyboard()
+            lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
+            await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
+            await message.answer(
+                f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
+                keyboard=death_keyboard(),
+            )
             asyncio.create_task(resurrect_later(message.from_id))
+            return
         else:
             text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
             kb = battle_keyboard()
@@ -376,9 +382,57 @@ async def resurrect_later(vk_id: int, seconds: int = 300) -> None:
         await bot.api.messages.send(
             user_id=vk_id,
             random_id=random.getrandbits(31),
-            message=f'✨ Ты воскрес!\n\n{player_status(player)}',
+            message=(
+                f'✨ Ты воскрес!\n\n'
+                f'{player_status(player)}'
+            ),
             keyboard=floor_keyboard(player),
         )
+
+
+STAT_FIELDS = {
+    'Зелье силы': 'strength',
+    'Зелье ловкости': 'agility',
+    'Зелье выносливости': 'endurance',
+}
+
+STAT_NAMES = {'strength': 'Сила', 'agility': 'Ловкость', 'endurance': 'Выносливость'}
+
+
+@bot.on.message(text='Гильдия')
+async def guild_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    player = await services.get_or_create_player(message.from_id)
+    await message.answer(
+        f'Ты в гильдии. Зелья улучшения характеристик:\n'
+        f'⭐ У тебя: {player.reputation}\n\n'
+        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐',
+        keyboard=guild_keyboard(),
+    )
+
+
+@bot.on.message(text=['Зелье силы', 'Зелье ловкости', 'Зелье выносливости'])
+async def buy_stat_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    stat_field = STAT_FIELDS[message.text]
+    status, player = await services.buy_stat(message.from_id, stat_field)
+    if status == 'no_reputation':
+        text = 'Не хватает репутации.'
+    else:
+        text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
+    await message.answer(text, keyboard=guild_keyboard())
 
 
 @bot.on.message()

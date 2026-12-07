@@ -3,15 +3,19 @@ from app.domain.engine import AttackResult, Combatant
 from app.infrastructure.models import Player
 
 
-def player_status(player: Player) -> str:
+def player_status(player: Player, location: str = 'Башня') -> str:
     max_hp = combat.max_hp(player.endurance, player.trauma_count)
     hp_pct = round(player.hp / max_hp * 100) if max_hp else 0
+    if location == 'Башня':
+        loc_line = f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})'
+    else:
+        loc_line = f'📍 {location}'
     text = (
-        f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})\n'
+        f'{loc_line}\n'
         f'💀 {player.trophies} · ⭐ {player.reputation} · 🪙 {player.gold}\n'
         f'❤️ {player.hp}/{max_hp} ({hp_pct}%) · 🍖 {player.satiety}%'
     )
-    if max_hp and player.hp / max_hp < 0.3:
+    if max_hp and 0 < player.hp / max_hp < 0.3:
         text += '\n⚠️ Стоит отдохнуть, чтобы восстановить здоровье.'
     return text
 
@@ -31,6 +35,6 @@ def battle_status(player: Player, monster: Combatant) -> str:
 def format_attack(result: AttackResult, attacker: str, action: str, defender: str) -> str:
     '''Форматирует результат действия в строку лога.'''
     if not result.hit:
-        return f'❌ {attacker} · {action}: промах'
-    text = f'{attacker} · {action} → {defender}: {result.damage} урона'
-    return f'💥 КРИТ! {text}' if result.crit else text
+        return f'❌ {attacker} · {action}: промах\n'
+    text = f'{attacker} · {action} → {defender}: {result.damage} урона\n'
+    return f'💥 КРИТ! {text}\n' if result.crit else text

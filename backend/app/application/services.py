@@ -31,6 +31,7 @@ class BattleTurn:
     fled: bool = False
     trophies: int = 0
     reputation: int = 0
+    lost_stat: str | None = None
 
 
 def to_player_stats(player: Player) -> PlayerStats:
@@ -218,11 +219,10 @@ async def do_attack(vk_id: int) -> BattleTurn:
 
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
-            player.trauma_count += 1
-            player.hp = 0
+            lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
-            return BattleTurn(player, monster, player_hit, monster_hit, defeat=True)
+            return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost)
 
         await repo.save(player)
         await battle_repo.save(vk_id, monster)
@@ -255,11 +255,10 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if player.hp <= 0:
             await battle_repo.delete(vk_id)
-            player.trauma_count += 1
-            player.hp = 0
+            lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
-            return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit, defeat=True)
+            return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit, defeat=True, lost_stat=lost)
 
         await repo.save(player)
         await battle_repo.save(vk_id, monster)
@@ -307,13 +306,15 @@ async def cancel_rest(vk_id: int) -> None:
 
 
 async def resurrect_player(vk_id: int) -> Player | None:
-    '''Воскресить: если мёртв (HP=0), восстановить HP.'''
+    '''Воскресить: HP = 5% от максимума, сытость −30 (смерть истощает).'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
         if player is None or player.hp > 0:
             return None
-        player.hp = combat.max_hp(player.endurance, player.trauma_count)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        player.hp = max(1, round(max_hp * 0.05))
+        player.satiety = max(0, player.satiety - 30)
         await repo.save(player)
         return player
 
@@ -349,3 +350,39 @@ async def spend_satiety(vk_id: int, amount: int) -> Player:
 
 async def is_event_pending(vk_id: int) -> bool:
     return await EventRepository().is_pending(vk_id)
+
+
+async def buy_stat(vk_id: int, stat_field: str) -> tuple[str, Player]:
+    '''Покупка +1 к первичной стате за репутацию. Цена растёт навсегда (счётчик покупок).
+    Возвращает (статус, player): 'ok' | 'no_reputation'.'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        purchases = getattr(player, stat_field + '_purchases')
+        price = (purchases + 1) * 50
+        if player.reputation < price:
+            return 'no_reputation', player
+        player.reputation -= price
+        setattr(player, stat_field, getattr(player, stat_field) + 1)
+        setattr(player, stat_field + '_purchases', purchases + 1)
+        await repo.save(player)
+        return 'ok', player
+
+
+STAT_DISPLAY = {'strength': 'Силу', 'agility': 'Ловкость', 'endurance': 'Выносливость'}
+
+
+def apply_death_penalty(player: Player) -> str | None:
+    '''Последствия смерти: травма + 25% потеря одной первичной статы.
+    Возвращает название потерянного стата (или None).'''
+    player.trauma_count += 1
+    player.hp = 0
+    if random.random() < 0.25:
+        stat = random.choice(list(STAT_DISPLAY))
+        current = getattr(player, stat)
+        if current > 5:   # не ниже стартового значения
+            setattr(player, stat, current - 1)
+            return STAT_DISPLAY[stat]
+    return None

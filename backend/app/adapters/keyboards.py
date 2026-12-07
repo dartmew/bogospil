@@ -110,3 +110,16 @@ def tavern_keyboard() -> str:
         .add(Text('В город'))
         .get_json()
     )
+
+
+def guild_keyboard() -> str:
+    '''Гильдия: зелья улучшения характеристик.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Зелье силы'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Зелье ловкости'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Зелье выносливости'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('В город'))
+        .get_json()
+    )
