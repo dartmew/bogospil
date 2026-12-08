@@ -99,16 +99,25 @@ async def _ensure_skill_slots(session, player_id: int) -> None:
 
 
 async def _add_to_inventory(session, player_id: int, item_id: int) -> None:
-    inv = (await session.execute(
-        select(InventoryItem).where(
-            InventoryItem.player_id == player_id,
-            InventoryItem.item_id == item_id,
-        )
+    item = (await session.execute(
+        select(Item).where(Item.id == item_id)
     )).scalar_one_or_none()
-    if inv is None:
-        session.add(InventoryItem(player_id=player_id, item_id=item_id, quantity=1))
+    if item is None:
+        return
+
+    if item.stackable:
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player_id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            session.add(InventoryItem(player_id=player_id, item_id=item_id, quantity=1))
+        else:
+            inv.quantity += 1
     else:
-        inv.quantity += 1
+        session.add(InventoryItem(player_id=player_id, item_id=item_id, quantity=1))
 
 
 @router.get('/{vk_id}', response_model=PlayerOut)
@@ -248,7 +257,7 @@ async def set_equipment(vk_id: int, slot: str, body: EquipmentSetIn):
                     InventoryItem.player_id == player.id,
                     InventoryItem.item_id == body.item_id,
                 )
-            )).scalar_one_or_none()
+            )).scalars().first()
             if inv is None:
                 raise HTTPException(status_code=404, detail='Item not in inventory')
 

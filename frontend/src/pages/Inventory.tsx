@@ -103,18 +103,18 @@ export default function Inventory() {
           description={sheet.item.description || 'Нет описания'}
           actions={[
             ...(sheet.source === 'inventory' && TYPE_TO_SLOT[sheet.item.type]
-              ? [{ title: 'Экипировать', mode: 'default' as const, action: () => { void equip(sheet); } }]
+              ? [{ title: 'Экипировать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void equip(sheet); args?.close?.(); } }]
               : []),
             ...(sheet.source === 'inventory'
               ? [
-                  { title: 'Продать', mode: 'default' as const, action: () => {} },
-                  { title: 'Выбросить', mode: 'destructive' as const, action: () => {} },
+                  { title: 'Продать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { args?.close?.(); } },
+                  { title: 'Выбросить', mode: 'destructive' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { args?.close?.(); } },
                 ]
               : []),
             ...(sheet.source === 'equipment'
-              ? [{ title: 'Снять', mode: 'default' as const, action: () => { void unequip(sheet); } }]
+              ? [{ title: 'Снять', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void unequip(sheet); args?.close?.(); } }]
               : []),
-            { title: 'Отмена', mode: 'cancel' as const },
+            { title: 'Отмена', mode: 'cancel' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { args?.close?.(); } },
           ]}
           onClose={() => setSheet(null)}
           onClosed={() => {}}
