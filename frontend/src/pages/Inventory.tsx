@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Spinner } from '@vkontakte/vkui';
-import { equipItem, fetchInventory, fetchSkills, unequipItem } from '../api';
+import { dropItem, equipItem, fetchInventory, fetchSkills, sellItem, unequipItem } from '../api';
 import type { EquipmentOut, InventoryItemOut, ItemOut, SkillSlotOut } from '../api';
 
 const SLOT_NAMES: Record<string, string> = {
@@ -24,7 +24,7 @@ const labelStyle = { color: 'var(--vkui--color_text_secondary)', fontSize: 13 } 
 
 type SheetState = { item: ItemOut; source: 'inventory' | 'equipment'; slot?: string } | null;
 
-export default function Inventory() {
+export default function Inventory({ onChanged }: { onChanged: () => void }) {
   const [inventory, setInventory] = useState<InventoryItemOut[]>([]);
   const [equipment, setEquipment] = useState<EquipmentOut[]>([]);
   const [skills, setSkills] = useState<SkillSlotOut[]>([]);
@@ -49,6 +49,7 @@ export default function Inventory() {
     await equipItem(slot, s.item.id);
     setSheet(null);
     await load();
+    onChanged();
   };
 
   const unequip = async (s: SheetState) => {
@@ -56,6 +57,23 @@ export default function Inventory() {
     await unequipItem(s.slot);
     setSheet(null);
     await load();
+    onChanged();
+  };
+
+  const sell = async (s: SheetState) => {
+    if (!s) return;
+    await sellItem(s.item.id);
+    setSheet(null);
+    await load();
+    onChanged();
+  };
+
+  const drop = async (s: SheetState) => {
+    if (!s) return;
+    await dropItem(s.item.id);
+    setSheet(null);
+    await load();
+    onChanged();
   };
 
   if (!loaded) return <Spinner size="l" style={{ margin: '40px auto' }} />;
@@ -107,8 +125,8 @@ export default function Inventory() {
               : []),
             ...(sheet.source === 'inventory'
               ? [
-                  { title: 'Продать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { args?.close?.(); } },
-                  { title: 'Выбросить', mode: 'destructive' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { args?.close?.(); } },
+                  { title: 'Продать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void sell(sheet); args?.close?.(); } },
+                  { title: 'Выбросить', mode: 'destructive' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void drop(sheet); args?.close?.(); } },
                 ]
               : []),
             ...(sheet.source === 'equipment'

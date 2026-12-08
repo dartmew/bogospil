@@ -130,3 +130,13 @@ export async function unequipItem(slot: string): Promise<void> {
     body: JSON.stringify({ item_id: null }),
   });
 }
+
+export async function sellItem(itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/inventory/${itemId}/sell`, { method: 'POST' });
+}
+
+export async function dropItem(itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/inventory/${itemId}/drop`, { method: 'POST' });
+}

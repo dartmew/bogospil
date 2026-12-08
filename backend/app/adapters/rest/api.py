@@ -31,6 +31,13 @@ SLOT_TO_TYPE = {
 }
 
 
+RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
+
+
+def _sell_price(item: Item) -> int:
+    return 10 * item.tier * RARITY_MULTIPLIER.get(item.rarity, 1)
+
+
 router = APIRouter(prefix='/players', tags=['players'])
 
 
@@ -269,5 +276,57 @@ async def set_equipment(vk_id: int, slot: str, body: EquipmentSetIn):
                 inv.quantity -= 1
             eq.item_id = body.item_id
 
+        await session.commit()
+        return {'status': 'ok'}
+
+
+@router.post('/{vk_id}/inventory/{item_id}/sell')
+async def sell_item(vk_id: int, item_id: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail='Item not in inventory')
+
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
+        price = _sell_price(item)
+
+        if inv.quantity <= 1:
+            await session.delete(inv)
+        else:
+            inv.quantity -= 1
+        player.gold += price
+        await session.commit()
+        return {'status': 'ok', 'price': price, 'gold': player.gold}
+
+
+@router.post('/{vk_id}/inventory/{item_id}/drop')
+async def drop_item(vk_id: int, item_id: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail='Item not in inventory')
+
+        if inv.quantity <= 1:
+            await session.delete(inv)
+        else:
+            inv.quantity -= 1
         await session.commit()
         return {'status': 'ok'}
