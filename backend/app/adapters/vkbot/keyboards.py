@@ -71,6 +71,8 @@ def battle_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)
         .add(Text('Атаковать'), color=KeyboardButtonColor.POSITIVE)
+        .add(Text('Зелья'), color=KeyboardButtonColor.PRIMARY)
+        .row()
         .add(Text('Побег'), color=KeyboardButtonColor.NEGATIVE)
         .get_json()
     )
@@ -143,3 +145,14 @@ def confirm_trauma_keyboard() -> str:
         .add(Text('Нет'), color=KeyboardButtonColor.NEGATIVE)
         .get_json()
     )
+
+
+def potions_keyboard(potions: list) -> str:
+    '''Инлайн-клавиатура зелий (callback с item_id).'''
+    kb = Keyboard(inline=True)
+    for p in potions:
+        label = f'🧪 {p["name"]}' + (f' ×{p["quantity"]}' if p['quantity'] > 1 else '')
+        kb.add(Callback(label, payload={'action': 'potion', 'item_id': p['item_id']}))
+        kb.row()
+    kb.add(Callback('Назад', payload={'action': 'back'}))
+    return kb.get_json()

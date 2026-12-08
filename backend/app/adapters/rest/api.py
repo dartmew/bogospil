@@ -33,6 +33,8 @@ SLOT_TO_TYPE = {
 
 RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
 
+EQUIPMENT_SLOTS = ['weapon', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2']
+
 
 def _sell_price(item: Item) -> int:
     return 10 * item.tier * RARITY_MULTIPLIER.get(item.rarity, 1)
@@ -143,6 +145,8 @@ async def get_inventory(vk_id: int):
         if player is None:
             raise HTTPException(status_code=404, detail='Player not found')
 
+        await _ensure_equipment_slots(session, player.id)
+
         inv_rows = (await session.execute(
             select(InventoryItem, Item)
             .join(Item, InventoryItem.item_id == Item.id)
@@ -173,6 +177,8 @@ async def get_skills(vk_id: int):
         if player is None:
             raise HTTPException(status_code=404, detail='Player not found')
 
+        await _ensure_skill_slots(session, player.id)
+
         rows = (await session.execute(
             select(SkillSlot, Skill)
             .outerjoin(Skill, SkillSlot.skill_id == Skill.id)
@@ -191,15 +197,29 @@ async def get_skills(vk_id: int):
         return {'slots': slots}
 
 
-@router.post('/{vk_id}/skills/{slot_type}/{slot_index}')
-async def set_skill(vk_id: int, slot_type: str, slot_index: int, body: SkillSetIn):
+@router.post('/{vk_id}/skills/{slot_type}/{slot_index}/insert/{item_id}')
+async def insert_book(vk_id: int, slot_type: str, slot_index: int, item_id: int):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
             raise HTTPException(status_code=404, detail='Player not found')
 
-        await _ensure_skill_slots(session, player.id)
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail='Book not in inventory')
 
+        book = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
+        skill_id = (book.effects or {}).get('skill_id')
+        skill = (await session.execute(select(Skill).where(Skill.id == skill_id))).scalar_one_or_none()
+        if skill is None or skill.slot_type != slot_type:
+            raise HTTPException(status_code=400, detail='Skill type mismatch')
+
+        await _ensure_skill_slots(session, player.id)
         slot = (await session.execute(
             select(SkillSlot).where(
                 SkillSlot.player_id == player.id,
@@ -210,18 +230,51 @@ async def set_skill(vk_id: int, slot_type: str, slot_index: int, body: SkillSetI
         if slot is None:
             raise HTTPException(status_code=404, detail='Slot not found')
 
-        if body.skill_id is None:
-            slot.skill_id = None
+        slot.skill_id = skill_id
+        if inv.quantity <= 1:
+            await session.delete(inv)
         else:
-            skill = (await session.execute(
-                select(Skill).where(Skill.id == body.skill_id)
-            )).scalar_one_or_none()
-            if skill is None:
-                raise HTTPException(status_code=404, detail='Skill not found')
-            if skill.slot_type != slot_type:
-                raise HTTPException(status_code=400, detail='Skill type mismatch')
-            slot.skill_id = skill.id
+            inv.quantity -= 1
+        await session.commit()
+        return {'status': 'ok'}
 
+
+@router.post('/{vk_id}/skills/{slot_type}/{slot_index}/remove')
+async def remove_book(vk_id: int, slot_type: str, slot_index: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        await _ensure_skill_slots(session, player.id)
+        slot = (await session.execute(
+            select(SkillSlot).where(
+                SkillSlot.player_id == player.id,
+                SkillSlot.slot_type == slot_type,
+                SkillSlot.slot_index == slot_index,
+            )
+        )).scalar_one_or_none()
+        if slot is None or slot.skill_id is None:
+            return {'status': 'ok'}
+
+        skill = (await session.execute(select(Skill).where(Skill.id == slot.skill_id))).scalar_one()
+        book = (await session.execute(
+            select(Item).where(Item.key == f'book_{skill.key}')
+        )).scalar_one_or_none()
+
+        if book is not None:
+            existing = (await session.execute(
+                select(InventoryItem).where(
+                    InventoryItem.player_id == player.id,
+                    InventoryItem.item_id == book.id,
+                )
+            )).scalars().first()
+            if existing is None:
+                session.add(InventoryItem(player_id=player.id, item_id=book.id, quantity=1))
+            else:
+                existing.quantity += 1
+
+        slot.skill_id = None
         await session.commit()
         return {'status': 'ok'}
 
@@ -330,3 +383,56 @@ async def drop_item(vk_id: int, item_id: int):
             inv.quantity -= 1
         await session.commit()
         return {'status': 'ok'}
+
+
+@router.get('/skills/catalog')
+async def list_skills_catalog():
+    async with async_session() as session:
+        skills = (await session.execute(select(Skill))).scalars().all()
+        return {'skills': [SkillOut.model_validate(s) for s in skills]}
+
+
+async def _ensure_equipment_slots(session, player_id: int) -> None:
+    existing = (await session.execute(
+        select(EquipmentSlot.slot).where(EquipmentSlot.player_id == player_id)
+    )).scalars().all()
+    for slot in EQUIPMENT_SLOTS:
+        if slot not in existing:
+            session.add(EquipmentSlot(player_id=player_id, slot=slot, item_id=None))
+    await session.commit()
+
+
+@router.post('/{vk_id}/inventory/{item_id}/use')
+async def use_item(vk_id: int, item_id: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail='Item not in inventory')
+
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
+        if item.type != 'consumable':
+            raise HTTPException(status_code=400, detail='Not a consumable')
+
+        effects = item.effects or {}
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+
+        if 'heal_percent' in effects:
+            heal = round(max_hp * effects['heal_percent'] / 100)
+            player.hp = min(player.hp + heal, max_hp)
+
+        if inv.quantity <= 1:
+            await session.delete(inv)
+        else:
+            inv.quantity -= 1
+
+        await session.commit()
+        return {'status': 'ok', 'hp': player.hp, 'max_hp': max_hp}

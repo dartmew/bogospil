@@ -10,12 +10,13 @@ from app.domain.events import ALL_EVENTS, EventResult
 from app.domain.monster import Archetype as DomainArchetype
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
-from app.infrastructure.models import Archetype as ORMArchetype, Player
+from app.infrastructure.models import Archetype as ORMArchetype, Player, Item, InventoryItem
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
 from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.trauma_repository import TraumaRepository
+from app.infrastructure.redis import redis_client
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -161,7 +162,7 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
 
 async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
     player, monster = await _generate_monster(vk_id)
-    player = await spend_satiety(vk_id, 2)   # стоимость прокрадывания
+    player = await spend_satiety(vk_id, 2)
     success = game.try_sneak(to_player_stats(player), monster)
     if not success:
         await BattleRepository().save(vk_id, monster)
@@ -187,6 +188,7 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
 
 async def do_attack(vk_id: int) -> BattleTurn:
     '''Атаковать — обмен ударами.'''
+    await redis_client.delete(f'battle_potion:{vk_id}')
     battle_repo = BattleRepository()
     monster = await battle_repo.get(vk_id)
 
@@ -243,7 +245,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
-        
+
         player.satiety = max(0, player.satiety - 5)
 
         if game.try_flee(to_player_stats(player), monster):
@@ -383,7 +385,7 @@ def apply_death_penalty(player: Player) -> str | None:
     if random.random() < 0.25:
         stat = random.choice(list(STAT_DISPLAY))
         current = getattr(player, stat)
-        if current > 5:   # не ниже стартового значения
+        if current > 5:
             setattr(player, stat, current - 1)
             return STAT_DISPLAY[stat]
     return None
@@ -416,3 +418,62 @@ async def remove_trauma(vk_id: int) -> tuple[str, Player]:
         player.hp = combat.max_hp(player.endurance, 0)
         await repo.save(player)
         return 'paid', player
+
+
+async def get_potions(vk_id: int) -> list[dict]:
+    '''Зелья (consumable) в инвентаре игрока.'''
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            return []
+        rows = (await session.execute(
+            select(InventoryItem, Item)
+            .join(Item, InventoryItem.item_id == Item.id)
+            .where(InventoryItem.player_id == player.id, Item.type == 'consumable')
+        )).all()
+        return [
+            {'item_id': inv.item_id, 'name': item.name, 'quantity': inv.quantity}
+            for inv, item in rows
+        ]
+
+
+async def use_potion(vk_id: int, item_id: int):
+    '''Использовать зелье по item_id. Возвращает (статус, игрок, вылечено).'''
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            return 'no_player', None, 0
+
+        used = await redis_client.get(f'battle_potion:{vk_id}')
+        if used is not None:
+            return 'already_used', player, 0
+
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+        if item is None or item.type != 'consumable':
+            return 'no_item', player, 0
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            return 'no_item', player, 0
+
+        effects = item.effects or {}
+        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        healed = 0
+        if 'heal_percent' in effects:
+            heal = round(max_hp * effects['heal_percent'] / 100)
+            healed = max(0, min(heal, max_hp - player.hp))
+            player.hp = min(player.hp + heal, max_hp)
+
+        if inv.quantity <= 1:
+            await session.delete(inv)
+        else:
+            inv.quantity -= 1
+
+        await session.commit()
+        await redis_client.set(f'battle_potion:{vk_id}', '1')
+        return 'ok', player, healed

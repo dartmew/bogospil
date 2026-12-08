@@ -140,3 +140,24 @@ export async function dropItem(itemId: number): Promise<void> {
   const vkId = await getVkId();
   await fetch(`/players/${vkId}/inventory/${itemId}/drop`, { method: 'POST' });
 }
+
+export async function fetchSkillCatalog(): Promise<{ skills: SkillOut[] }> {
+  const res = await fetch('/players/skills/catalog');
+  if (!res.ok) throw new Error('Catalog not found');
+  return res.json();
+}
+
+export async function insertBook(slotType: string, slotIndex: number, itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/skills/${slotType}/${slotIndex}/insert/${itemId}`, { method: 'POST' });
+}
+
+export async function removeBook(slotType: string, slotIndex: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/skills/${slotType}/${slotIndex}/remove`, { method: 'POST' });
+}
+
+export async function useItem(itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  await fetch(`/players/${vkId}/inventory/${itemId}/use`, { method: 'POST' });
+}
