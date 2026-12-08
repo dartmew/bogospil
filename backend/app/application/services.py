@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -10,7 +11,7 @@ from app.domain.events import ALL_EVENTS, EventResult
 from app.domain.monster import Archetype as DomainArchetype
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
-from app.infrastructure.models import Archetype as ORMArchetype, Player, Item, InventoryItem
+from app.infrastructure.models import Archetype as ORMArchetype, Player, Item, InventoryItem, Skill, SkillSlot
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
@@ -34,6 +35,9 @@ class BattleTurn:
     trophies: int = 0
     reputation: int = 0
     lost_stat: str | None = None
+    on_cooldown: bool = False
+    cooldown_remaining: int = 0
+    skill_name: str = ''
 
 
 def to_player_stats(player: Player) -> PlayerStats:
@@ -189,6 +193,16 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
 async def do_attack(vk_id: int) -> BattleTurn:
     '''Атаковать — обмен ударами.'''
     await redis_client.delete(f'battle_potion:{vk_id}')
+
+    raw = await redis_client.get(f'skill_cds:{vk_id}')
+    if raw:
+        cds = json.loads(raw)
+        cds = {k: v - 1 for k, v in cds.items() if v > 1}
+        if cds:
+            await redis_client.set(f'skill_cds:{vk_id}', json.dumps(cds))
+        else:
+            await redis_client.delete(f'skill_cds:{vk_id}')
+
     battle_repo = BattleRepository()
     monster = await battle_repo.get(vk_id)
 
@@ -477,3 +491,89 @@ async def use_potion(vk_id: int, item_id: int):
         await session.commit()
         await redis_client.set(f'battle_potion:{vk_id}', '1')
         return 'ok', player, healed
+
+
+async def get_active_skills(vk_id: int) -> list[dict]:
+    '''Активные навыки игрока (из слотов).'''
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            return []
+        rows = (await session.execute(
+            select(SkillSlot, Skill)
+            .join(Skill, SkillSlot.skill_id == Skill.id)
+            .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'active')
+        )).all()
+        return [
+            {'skill_id': slot.skill_id, 'name': skill.name, 'effects': skill.effects or {}}
+            for slot, skill in rows
+        ]
+
+
+async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
+    '''Использовать активный навык в бою.'''
+    battle_repo = BattleRepository()
+    monster = await battle_repo.get(vk_id)
+
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+
+        if monster is None:
+            return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
+
+        slot = (await session.execute(
+            select(SkillSlot).where(
+                SkillSlot.player_id == player.id,
+                SkillSlot.slot_type == 'active',
+                SkillSlot.skill_id == skill_id,
+            )
+        )).scalar_one_or_none()
+        if slot is None:
+            return BattleTurn(player=player, monster=monster, player_hit=AttackResult(False, 0, False), monster_hit=None)
+
+        skill = (await session.execute(select(Skill).where(Skill.id == skill_id))).scalar_one()
+
+        raw = await redis_client.get(f'skill_cds:{vk_id}')
+        cds = json.loads(raw) if raw else {}
+        remaining = cds.get(str(skill_id), 0)
+        if remaining > 0:
+            return BattleTurn(player, monster, AttackResult(False, 0, False), None,
+                              on_cooldown=True, cooldown_remaining=remaining, skill_name=skill.name)
+
+        stats = to_player_stats(player)
+        player_hit, new_monster_hp = game.player_skill_attack(stats, monster, skill.effects or {})
+        monster.hp = new_monster_hp
+
+        cooldown = (skill.effects or {}).get('cooldown', 0)
+        if cooldown > 0:
+            cds[str(skill_id)] = cooldown
+            await redis_client.set(f'skill_cds:{vk_id}', json.dumps(cds))
+
+        if monster.hp <= 0:
+            await battle_repo.delete(vk_id)
+            multiplier = 5 if monster.is_guardian else 1
+            trophies = (1 + player.current_floor // 2) * multiplier
+            rep = (2 + player.current_floor) * multiplier
+            if monster.is_guardian:
+                player.max_floor = player.current_floor + 1
+            player.trophies += trophies
+            player.reputation += rep
+            await repo.save(player)
+            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep)
+
+        monster_hit, new_player_hp = game.monster_attack(stats, monster)
+        player.hp = new_player_hp
+
+        if player.hp <= 0:
+            await battle_repo.delete(vk_id)
+            lost = apply_death_penalty(player)
+            await repo.save(player)
+            await DeathRepository().mark_death(vk_id)
+            return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost)
+
+        await repo.save(player)
+        await battle_repo.save(vk_id, monster)
+        return BattleTurn(player, monster, player_hit, monster_hit)

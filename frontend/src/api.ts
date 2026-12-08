@@ -161,3 +161,20 @@ export async function useItem(itemId: number): Promise<void> {
   const vkId = await getVkId();
   await fetch(`/players/${vkId}/inventory/${itemId}/use`, { method: 'POST' });
 }
+
+export interface ShopItemOut {
+  item: ItemOut;
+  price: number;
+}
+
+export async function fetchShopCatalog(): Promise<{ items: ShopItemOut[] }> {
+  const res = await fetch('/players/shop/catalog');
+  if (!res.ok) throw new Error('Shop not found');
+  return res.json();
+}
+
+export async function buyShopItem(itemId: number): Promise<void> {
+  const vkId = await getVkId();
+  const res = await fetch(`/players/${vkId}/shop/buy/${itemId}`, { method: 'POST' });
+  if (!res.ok) throw new Error('Buy failed');
+}

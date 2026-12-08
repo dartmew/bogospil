@@ -16,6 +16,20 @@ from app.adapters.vkbot.keyboards import (
 )
 
 
+async def battle_kb(vk_id: int) -> str:
+    '''Боевая клавиатура с активными навыками игрока.'''
+    skills = await services.get_active_skills(vk_id)
+    return battle_keyboard(skills)
+
+
+async def is_active_skill(event) -> bool:
+    '''Правило: текст — имя активного навыка игрока в бою.'''
+    if not await services.is_battling(event.from_id):
+        return False
+    skills = await services.get_active_skills(event.from_id)
+    return any(s['name'] == event.text for s in skills)
+
+
 async def blocked_while_dead(message: Message) -> bool:
     remaining = await services.death_remaining(message.from_id)
     if remaining is not None:
@@ -27,7 +41,7 @@ async def blocked_while_dead(message: Message) -> bool:
 
 async def blocked_while_battling(message: Message) -> bool:
     if await services.is_battling(message.from_id):
-        await message.answer('Ты в бою! Атакуй или сбеги.', keyboard=battle_keyboard())
+        await message.answer('Ты в бою! Атакуй или сбеги.', keyboard=await battle_kb(message.from_id))
         return True
     return False
 
@@ -264,7 +278,52 @@ async def attack_handler(message: Message) -> None:
         return
     else:
         text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
-        kb = battle_keyboard()
+        kb = await battle_kb(message.from_id)
+
+    await message.answer(text, keyboard=kb)
+
+
+@bot.on.message(func=is_active_skill)
+async def use_skill_button_handler(message: Message) -> None:
+    skills = await services.get_active_skills(message.from_id)
+    skill = next(s for s in skills if s['name'] == message.text)
+    turn = await services.use_skill(message.from_id, skill['skill_id'])
+
+    if turn.on_cooldown:
+        await message.answer(
+            f'⏳ Навык «{turn.skill_name}» перезаряжается ({turn.cooldown_remaining} х.)',
+            keyboard=await battle_kb(message.from_id),
+        )
+        return
+    if turn.monster is None:
+        await message.answer('Бой не начат.', keyboard=floor_keyboard(turn.player))
+        return
+
+    log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
+    if turn.monster_hit is not None:
+        log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+
+    if turn.victory:
+        if turn.monster.is_guardian:
+            text = (
+                f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+            )
+        else:
+            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+        kb = floor_keyboard(turn.player)
+    elif turn.defeat:
+        lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
+        await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
+        await message.answer(
+            f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
+            keyboard=death_keyboard(),
+        )
+        asyncio.create_task(resurrect_later(message.from_id))
+        return
+    else:
+        text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
+        kb = await battle_kb(message.from_id)
 
     await message.answer(text, keyboard=kb)
 
@@ -273,7 +332,7 @@ async def attack_handler(message: Message) -> None:
 async def potions_handler(message: Message) -> None:
     potions = await services.get_potions(message.from_id)
     if not potions:
-        await message.answer('У тебя нет зелий.', keyboard=battle_keyboard())
+        await message.answer('У тебя нет зелий.', keyboard=await battle_kb(message.from_id))
         return
     lines = '\n'.join(f'🧪 {p["name"]} ×{p["quantity"]}' for p in potions)
     await message.answer(f'Твои зелья:\n{lines}', keyboard=potions_keyboard(potions))
@@ -308,7 +367,7 @@ async def confirm_flee_handler(message: Message) -> None:
             return
         else:
             text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
-            kb = battle_keyboard()
+            kb = await battle_kb(message.from_id)
 
     await message.answer(text, keyboard=kb)
 
@@ -321,7 +380,7 @@ async def cancel_flee_handler(message: Message) -> None:
         await message.answer('Бой не начат.', keyboard=floor_keyboard(player))
         return
     player, monster = battle
-    await message.answer(battle_status(player, monster), keyboard=battle_keyboard())
+    await message.answer(battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
 @bot.on.raw_event(GroupEventType.MESSAGE_EVENT, dataclass=MessageEvent)
@@ -329,7 +388,6 @@ async def event_callback_handler(event: MessageEvent) -> None:
     payload = event.payload
     vk_id = event.user_id
 
-    # зелье
     if payload.get('action') == 'potion':
         status, player, healed = await services.use_potion(vk_id, payload['item_id'])
         if status == 'ok':
@@ -340,13 +398,13 @@ async def event_callback_handler(event: MessageEvent) -> None:
             else:
                 p, m = battle
                 text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{battle_status(p, m)}'
-                kb = battle_keyboard()
+                kb = await battle_kb(vk_id)
         elif status == 'already_used':
             text = 'Ты уже пил зелье в этот ход.'
-            kb = battle_keyboard()
+            kb = await battle_kb(vk_id)
         else:
             text = 'У тебя нет такого зелья.'
-            kb = battle_keyboard()
+            kb = await battle_kb(vk_id)
         await event.edit_message(text, keyboard=kb)
         return
 
@@ -357,10 +415,9 @@ async def event_callback_handler(event: MessageEvent) -> None:
             await event.edit_message('Бой не начат.', keyboard=floor_keyboard(player))
         else:
             p, m = battle
-            await event.edit_message(battle_status(p, m), keyboard=battle_keyboard())
+            await event.edit_message(battle_status(p, m), keyboard=await battle_kb(vk_id))
         return
 
-    # событие-опция
     key = payload['key']
     option_index = payload.get('option', 0)
 
@@ -375,7 +432,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
                 user_id=vk_id,
                 random_id=random.getrandbits(31),
                 message=battle_status(player, monster),
-                keyboard=battle_keyboard(),
+                keyboard=await battle_kb(vk_id),
             )
         else:
             success, player, monster = await services.try_sneak(vk_id)
@@ -391,7 +448,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
                     user_id=vk_id,
                     random_id=random.getrandbits(31),
                     message=f'{monster.name} заметил тебя!\n\n{battle_status(player, monster)}',
-                    keyboard=battle_keyboard(),
+                    keyboard=await battle_kb(vk_id),
                 )
         return
 

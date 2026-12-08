@@ -43,6 +43,29 @@ def player_attack(stats: PlayerStats, monster: Combatant,
     return result, max(0, monster.hp - result.damage)
 
 
+def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
+                        rng: random.Random | None = None) -> tuple[AttackResult, int]:
+    '''Игрок использует активный навык. Возвращает (result, new_monster_hp).'''
+    attacker = player_to_combatant(stats)
+    rng = rng or random.Random()
+
+    if rng.random() >= combat.hit_chance(attacker.accuracy, monster.agility):
+        return AttackResult(hit=False, damage=0, crit=False), monster.hp
+
+    if 'damage' in effects:
+        base = effects['damage']
+        crit = False
+    else:
+        mult = effects.get('damage_mult', 1)
+        base = attacker.damage * mult * rng.uniform(0.85, 1.15)
+        crit = rng.random() < combat.crit_chance(attacker.luck)
+        if crit:
+            base *= 1.5
+
+    damage = combat.damage_after_mitigation(base, monster.armor, attacker.penetration)
+    return AttackResult(hit=True, damage=round(damage), crit=crit), max(0, monster.hp - round(damage))
+
+
 def monster_attack(stats: PlayerStats, monster: Combatant,
                    rng: random.Random | None = None) -> tuple[AttackResult, int]:
     '''Монстр атакует. Возвращает (result, new_player_hp).'''

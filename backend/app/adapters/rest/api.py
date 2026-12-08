@@ -30,6 +30,8 @@ SLOT_TO_TYPE = {
     'ring2': 'ring',
 }
 
+SHOP_PRICES = {'potion_hp': 15}
+
 
 RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
 
@@ -436,3 +438,47 @@ async def use_item(vk_id: int, item_id: int):
 
         await session.commit()
         return {'status': 'ok', 'hp': player.hp, 'max_hp': max_hp}
+
+
+@router.get('/shop/catalog')
+async def shop_catalog():
+    async with async_session() as session:
+        items = (await session.execute(
+            select(Item).where(Item.key.in_(SHOP_PRICES.keys()))
+        )).scalars().all()
+        return {'items': [
+            {'item': ItemOut.model_validate(i), 'price': SHOP_PRICES[i.key]}
+            for i in items
+        ]}
+
+
+@router.post('/{vk_id}/shop/buy/{item_id}')
+async def buy_shop_item(vk_id: int, item_id: int):
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+        if item is None or item.key not in SHOP_PRICES:
+            raise HTTPException(status_code=404, detail='Item not in shop')
+
+        price = SHOP_PRICES[item.key]
+        if player.gold < price:
+            raise HTTPException(status_code=400, detail='Not enough gold')
+
+        player.gold -= price
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == item.id,
+            )
+        )).scalars().first()
+        if inv is None:
+            session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
+        else:
+            inv.quantity += 1
+
+        await session.commit()
+        return {'status': 'ok', 'gold': player.gold}
