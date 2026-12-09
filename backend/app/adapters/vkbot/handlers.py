@@ -6,6 +6,9 @@ from vkbottle.bot import Message, MessageEvent
 
 from app.application import services
 from app.application.game import pick_event
+from app.application.statuses import (
+    ActionStatus, BuyStatus, EatStatus, PotionStatus, RestStatus, TraumaStatus,
+)
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.helpers import battle_status, format_attack, player_status, chapel_menu
 from app.adapters.vkbot.keyboards import (
@@ -64,6 +67,10 @@ async def blocked_while_dead(message: Message) -> bool:
         minutes = (remaining + 59) // 60
         await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
         return True
+    # окно смерти истекло: если фоновый таск потерялся (рестарт), воскрешаем лениво
+    revived = await services.resurrect_player(message.from_id)
+    if revived is not None:
+        await message.answer(f'✨ Ты воскрес!\n\n{player_status(revived)}', keyboard=floor_keyboard(revived))
     return False
 
 
@@ -82,10 +89,38 @@ async def blocked_while_busy(message: Message) -> bool:
     return False
 
 
+async def start_delayed_action(message: Message, satiety_cost: int = 0):
+    '''Начать действие с задержкой. Возвращает (player, delay) или None, если заблокировано.'''
+    reason, player, delay = await services.try_start_action(message.from_id, satiety_cost=satiety_cost)
+    if reason == ActionStatus.EVENT:
+        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+        return None
+    if reason == ActionStatus.ACTION:
+        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
+        return None
+    return player, delay
+
+
+WELCOME_TEXT = (
+    '⚔️ Добро пожаловать в «Богошпиль: Восхождение»!\n\n'
+    'Ты — Восходящий. Под ногами — Город, последний оплот людей. '
+    'Над головой — бесконечная Башня Богов, где каждый этаж стережёт свой Хранитель.\n'
+    'Говорят, на вершине исполняются желания. Правда, боги что-то давно не выходили на связь.\n\n'
+    'В рюкзаке тебя ждёт стартовый набор:\n'
+    '🗡️ Меч новобранца\n'
+    '🧪 Зелье лечения ×2\n'
+    '📕 Книга «Сильный удар»\n\n'
+    'Жми «Башня», когда будешь готов. И не продавай нож — пригодится.'
+)
+
+
 @bot.on.message(text=['Начать', '/start'])
 async def start_handler(message: Message) -> None:
-    await services.get_or_create_player(message.from_id)
-    await message.answer('Ты в Городе — последнем оплоте людей у подножия Башни.', keyboard=city_keyboard())
+    if await services.get_player(message.from_id) is None:
+        await services.get_or_create_player(message.from_id)
+        await message.answer(WELCOME_TEXT, keyboard=city_keyboard())
+    else:
+        await message.answer('Ты в Городе — последнем оплоте людей у подножия Башни.', keyboard=city_keyboard())
 
 
 @bot.on.message(text='Башня')
@@ -103,13 +138,10 @@ async def return_to_city_handler(message: Message) -> None:
         return
     if await blocked_while_battling(message):
         return
-    reason, player, delay = await services.try_start_action(message.from_id)
-    if reason == 'event':
-        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+    result = await start_delayed_action(message)
+    if result is None:
         return
-    if reason == 'action':
-        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
-        return
+    player, delay = result
     await message.answer(f'Открытие портала… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
     await message.answer('Ты вернулся в Город — последний оплот людей.', keyboard=city_keyboard())
@@ -125,13 +157,10 @@ async def up_handler(message: Message) -> None:
     if player.current_floor >= player.max_floor:
         await message.answer('Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.', keyboard=floor_keyboard(player))
         return
-    reason, player, delay = await services.try_start_action(message.from_id)
-    if reason == 'event':
-        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+    result = await start_delayed_action(message)
+    if result is None:
         return
-    if reason == 'action':
-        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
-        return
+    player, delay = result
     await message.answer(f'Поднимаешься… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
     moved, player = await services.move_up(message.from_id)
@@ -172,13 +201,10 @@ async def research_handler(message: Message) -> None:
         return
     if await blocked_while_battling(message):
         return
-    reason, player, delay = await services.try_start_action(message.from_id, satiety_cost=1)
-    if reason == 'event':
-        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+    result = await start_delayed_action(message, satiety_cost=1)
+    if result is None:
         return
-    if reason == 'action':
-        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
-        return
+    player, delay = result
     await message.answer(f'Исследование, подождите… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
     event = pick_event()
@@ -206,12 +232,12 @@ async def rest_handler(message: Message) -> None:
     if await blocked_while_busy(message):
         return
     status, player, delay = await services.start_rest(message.from_id)
-    if status == 'dead':
+    if status == RestStatus.DEAD:
         remaining = await services.death_remaining(message.from_id)
         minutes = (remaining + 59) // 60
         await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
         return
-    if status == 'full':
+    if status == RestStatus.FULL:
         await message.answer('Ты и так полон сил.', keyboard=floor_keyboard(player))
         return
     await message.answer('Ты устраиваешься у костра и закрываешь глаза…', keyboard=rest_keyboard())
@@ -265,9 +291,9 @@ async def eat_handler(message: Message) -> None:
     if await blocked_while_busy(message):
         return
     status, player = await services.eat_food(message.from_id)
-    if status == 'full':
+    if status == EatStatus.FULL:
         text = 'Ты и так сыт.'
-    elif status == 'no_gold':
+    elif status == EatStatus.NO_GOLD:
         text = 'Не хватает золота (нужно 15).'
     else:
         text = 'Ты съел хлеб и наелся досыта.'
@@ -366,7 +392,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
 
     if payload.get('action') == 'potion':
         status, player, healed = await services.use_potion(vk_id, payload['item_id'])
-        if status == 'ok':
+        if status == PotionStatus.OK:
             battle = await services.get_battle(vk_id)
             if battle is None:
                 text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{player_status(player)}'
@@ -375,7 +401,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
                 p, m = battle
                 text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{battle_status(p, m)}'
                 kb = await battle_kb(vk_id)
-        elif status == 'already_used':
+        elif status == PotionStatus.ALREADY_USED:
             text = 'Ты уже пил зелье в этот ход.'
             kb = await battle_kb(vk_id)
         else:
@@ -482,7 +508,7 @@ async def buy_stat_handler(message: Message) -> None:
         return
     stat_field = STAT_FIELDS[message.text]
     status, player = await services.buy_stat(message.from_id, stat_field)
-    if status == 'no_reputation':
+    if status == BuyStatus.NO_REPUTATION:
         text = 'Не хватает репутации.'
     else:
         text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
@@ -526,11 +552,11 @@ async def remove_trauma_handler(message: Message) -> None:
     if await blocked_while_busy(message):
         return
     status, player = await services.remove_trauma(message.from_id)
-    if status == 'no_trauma':
+    if status == TraumaStatus.NO_TRAUMA:
         result = 'У тебя нет травм.'
-    elif status == 'no_reputation':
+    elif status == TraumaStatus.NO_REPUTATION:
         result = 'Не хватает репутации (нужно 50).'
-    elif status == 'free':
+    elif status == TraumaStatus.FREE:
         result = 'Ты снял все травмы бесплатно. Здоровье восстановлено.'
     else:
         result = 'Ты снял все травмы за 50 ⭐. Здоровье восстановлено.'
@@ -538,17 +564,17 @@ async def remove_trauma_handler(message: Message) -> None:
     await message.answer(f'{result}\n\n{chapel_menu(player, free)}', keyboard=chapel_keyboard())
 
 
-async def blocked_while_dead(message: Message) -> bool:
-    remaining = await services.death_remaining(message.from_id)
-    if remaining is not None:
-        minutes = (remaining + 59) // 60
-        await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
-        return True
-    # окно смерти истекло: если фоновый таск потерялся (рестарт), воскрешаем лениво
-    revived = await services.resurrect_player(message.from_id)
-    if revived is not None:
-        await message.answer(f'✨ Ты воскрес!\n\n{player_status(revived)}', keyboard=floor_keyboard(revived))
-    return False
+@bot.on.message(text='Нет')
+async def cancel_remove_trauma_handler(message: Message) -> None:
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    if await blocked_while_busy(message):
+        return
+    player = await services.get_or_create_player(message.from_id)
+    free = await services.is_trauma_free_available(message.from_id)
+    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard())
 
 
 @bot.on.message()
