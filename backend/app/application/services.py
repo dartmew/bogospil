@@ -1,7 +1,7 @@
 import json
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 import random
 
 from app.application import game
@@ -19,6 +19,7 @@ from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
 from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.trauma_repository import TraumaRepository
+from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.redis import redis_client
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
@@ -84,6 +85,7 @@ class BattleTurn:
     cooldown_remaining: int = 0
     skill_name: str = ''
     loot_name: str = ''
+    loot_lost: bool = False
 
 
 async def to_combat_stats(session, player: Player) -> PlayerStats:
@@ -108,6 +110,7 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
         endurance=player.endurance,
         luck=player.luck + b['luck_bonus'] + p['luck'],
         accuracy=player.accuracy + b['accuracy_bonus'] + p['accuracy'],
+        concentration=player.concentration,
         hp=player.hp,
         trauma_count=player.trauma_count,
         weapon_damage=b['weapon_damage'],
@@ -203,6 +206,7 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
         if moved:
             player.current_floor += 1
             await repo.save(player)
+            await GuardianRepository().reset(vk_id)
         return moved, player
 
 
@@ -222,33 +226,67 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
 
 async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
     player = await get_or_create_player(vk_id)
-    if random.random() < 0.1:
+    guardian_repo = GuardianRepository()
+    pity = await guardian_repo.get(vk_id)
+    frontier = player.current_floor >= player.max_floor
+
+    if game.should_spawn_guardian(pity, frontier):
         monster = game.start_guardian_battle(player.current_floor)
+        await guardian_repo.reset(vk_id)
     else:
         async with async_session() as session:
             orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
             monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
+        if frontier:
+            await guardian_repo.increment(vk_id)
     return player, monster
 
 
-async def _grant_loot(session, player: Player, item_key: str | None) -> str:
-    '''Выдать лут в инвентарь. Возвращает название предмета (или '').'''
+async def _grant_loot(session, player: Player, item_key: str | None) -> tuple[str, bool]:
+    '''Выдать лут. Возвращает (название предмета, потерян ли из-за переполнения).'''
     if item_key is None:
-        return ''
+        return '', False
     item = (await session.execute(select(Item).where(Item.key == item_key))).scalar_one_or_none()
     if item is None:
-        return ''
-    inv = (await session.execute(
-        select(InventoryItem).where(
-            InventoryItem.player_id == player.id,
-            InventoryItem.item_id == item.id,
-        )
-    )).scalars().first()
-    if inv is None:
-        session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
-    else:
-        inv.quantity += 1
-    return item.name
+        return '', False
+    added = await add_item_to_inventory(session, player.id, item)
+    return (item.name, False) if added else ('', True)
+
+
+INVENTORY_CAPACITY = 10
+
+
+def can_add_item(stackable: bool, already_has: bool, cells_used: int,
+                 capacity: int = INVENTORY_CAPACITY) -> bool:
+    '''Можно ли добавить: стакается поверх существующего — да; иначе нужна свободная ячейка.'''
+    if stackable and already_has:
+        return True
+    return cells_used < capacity
+
+
+async def inventory_cells_used(session, player_id: int) -> int:
+    return (await session.execute(
+        select(func.count()).select_from(InventoryItem).where(InventoryItem.player_id == player_id)
+    )).scalar_one()
+
+
+async def add_item_to_inventory(session, player_id: int, item: Item) -> bool:
+    '''Добавить предмет с учётом стакаемости и лимита. True — добавил, False — полон.'''
+    if item.stackable:
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player_id,
+                InventoryItem.item_id == item.id,
+            )
+        )).scalars().first()
+        if inv is not None:
+            inv.quantity += 1
+            return True
+    cells = await inventory_cells_used(session, player_id)
+    if not can_add_item(item.stackable, False, cells):
+        return False
+    session.add(InventoryItem(player_id=player_id, item_id=item.id, quantity=1))
+    return True
 
 
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
@@ -292,6 +330,13 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
     return result, player
 
 
+async def _end_battle(vk_id: int) -> None:
+    '''Завершить бой: убрать монстра, сбросить кулдауны навыков и флаг зелья.'''
+    await BattleRepository().delete(vk_id)
+    await redis_client.delete(f'skill_cds:{vk_id}')
+    await redis_client.delete(f'battle_potion:{vk_id}')
+
+
 async def do_attack(vk_id: int) -> BattleTurn:
     '''Атаковать — обмен ударами.'''
     await redis_client.delete(f'battle_potion:{vk_id}')
@@ -322,7 +367,7 @@ async def do_attack(vk_id: int) -> BattleTurn:
         monster.hp = new_monster_hp
 
         if monster.hp <= 0:
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             multiplier = 5 if monster.is_guardian else 1
             trophies = (1 + player.current_floor // 2) * multiplier
             rep = (2 + player.current_floor) * multiplier
@@ -330,18 +375,19 @@ async def do_attack(vk_id: int) -> BattleTurn:
                 player.max_floor = player.current_floor + 1
             player.trophies += trophies
             player.reputation += rep
-            loot_name = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
+            loot_name, loot_lost = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
             await repo.save(player)
-            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name)
+            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name, loot_lost=loot_lost)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
 
         if player.hp <= 0:
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
+            await GuardianRepository().reset(vk_id)
             return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost)
 
         await repo.save(player)
@@ -367,7 +413,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
         stats = await to_combat_stats(session, player)
 
         if game.try_flee(stats, monster):
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             await repo.save(player)
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
@@ -375,10 +421,11 @@ async def do_flee(vk_id: int) -> BattleTurn:
         player.hp = new_player_hp
 
         if player.hp <= 0:
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
+            await GuardianRepository().reset(vk_id)
             return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit, defeat=True, lost_stat=lost)
 
         await repo.save(player)
@@ -645,7 +692,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             await redis_client.set(f'skill_cds:{vk_id}', json.dumps(cds))
 
         if monster.hp <= 0:
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             multiplier = 5 if monster.is_guardian else 1
             trophies = (1 + player.current_floor // 2) * multiplier
             rep = (2 + player.current_floor) * multiplier
@@ -653,18 +700,19 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
                 player.max_floor = player.current_floor + 1
             player.trophies += trophies
             player.reputation += rep
-            loot_name = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
+            loot_name, loot_lost = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
             await repo.save(player)
-            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name, skill_name=skill.name)
+            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name, loot_lost=loot_lost, skill_name=skill.name)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
 
         if player.hp <= 0:
-            await battle_repo.delete(vk_id)
+            await _end_battle(vk_id)
             lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
+            await GuardianRepository().reset(vk_id)
             return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost, skill_name=skill.name)
 
         await repo.save(player)

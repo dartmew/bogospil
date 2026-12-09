@@ -14,7 +14,7 @@ from app.adapters.rest.schemas import (
     EquipmentOut, EquipmentSetIn, InventoryItemOut, ItemOut, PlayerOut,
     SkillOut, SkillSetIn, SkillSlotOut,
 )
-from app.application.services import to_combat_stats
+from app.application.services import to_combat_stats, add_item_to_inventory
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
 
@@ -96,28 +96,6 @@ async def _ensure_skill_slots(session, player_id: int) -> None:
         for slot_type, slot_index in DEFAULT_SKILL_SLOTS:
             session.add(SkillSlot(player_id=player_id, slot_type=slot_type, slot_index=slot_index))
         await session.commit()
-
-
-async def _add_to_inventory(session, player_id: int, item_id: int) -> None:
-    item = (await session.execute(
-        select(Item).where(Item.id == item_id)
-    )).scalar_one_or_none()
-    if item is None:
-        return
-
-    if item.stackable:
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player_id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
-            session.add(InventoryItem(player_id=player_id, item_id=item_id, quantity=1))
-        else:
-            inv.quantity += 1
-    else:
-        session.add(InventoryItem(player_id=player_id, item_id=item_id, quantity=1))
 
 
 @router.get('/{vk_id}', response_model=PlayerOut)
@@ -254,16 +232,8 @@ async def remove_book(vk_id: int, slot_type: str, slot_index: int):
         )).scalar_one_or_none()
 
         if book is not None:
-            existing = (await session.execute(
-                select(InventoryItem).where(
-                    InventoryItem.player_id == player.id,
-                    InventoryItem.item_id == book.id,
-                )
-            )).scalars().first()
-            if existing is None:
-                session.add(InventoryItem(player_id=player.id, item_id=book.id, quantity=1))
-            else:
-                existing.quantity += 1
+            if not await add_item_to_inventory(session, player.id, book):
+                raise HTTPException(status_code=400, detail='Inventory full')
 
         slot.skill_id = None
         await session.commit()
@@ -291,35 +261,45 @@ async def set_equipment(vk_id: int, slot: str, body: EquipmentSetIn):
             session.add(eq)
 
         if body.item_id is None:
+            # снять: вернуть предмет в инвентарь
             if eq.item_id is not None:
-                await _add_to_inventory(session, player.id, eq.item_id)
+                old = (await session.execute(select(Item).where(Item.id == eq.item_id))).scalar_one_or_none()
+                if old is not None and not await add_item_to_inventory(session, player.id, old):
+                    raise HTTPException(status_code=400, detail='Inventory full')
                 eq.item_id = None
+            await session.commit()
+            return {'status': 'ok'}
+
+        # надеть
+        item = (await session.execute(select(Item).where(Item.id == body.item_id))).scalar_one_or_none()
+        if item is None:
+            raise HTTPException(status_code=404, detail='Item not found')
+        if item.type != SLOT_TO_TYPE[slot]:
+            raise HTTPException(status_code=400, detail='Item type does not match slot')
+
+        inv = (await session.execute(
+            select(InventoryItem).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id == body.item_id,
+            )
+        )).scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail='Item not in inventory')
+
+        # 1) убрать новый предмет из инвентаря (освобождает ячейку)
+        if inv.quantity <= 1:
+            await session.delete(inv)
         else:
-            item = (await session.execute(
-                select(Item).where(Item.id == body.item_id)
-            )).scalar_one_or_none()
-            if item is None:
-                raise HTTPException(status_code=404, detail='Item not found')
-            if item.type != SLOT_TO_TYPE[slot]:
-                raise HTTPException(status_code=400, detail='Item type does not match slot')
+            inv.quantity -= 1
+        await session.flush()
 
-            inv = (await session.execute(
-                select(InventoryItem).where(
-                    InventoryItem.player_id == player.id,
-                    InventoryItem.item_id == body.item_id,
-                )
-            )).scalars().first()
-            if inv is None:
-                raise HTTPException(status_code=404, detail='Item not in inventory')
+        # 2) вернуть старый предмет, если слот был занят
+        if eq.item_id is not None:
+            old = (await session.execute(select(Item).where(Item.id == eq.item_id))).scalar_one_or_none()
+            if old is not None and not await add_item_to_inventory(session, player.id, old):
+                raise HTTPException(status_code=400, detail='Inventory full')
 
-            if eq.item_id is not None:
-                await _add_to_inventory(session, player.id, eq.item_id)
-            if inv.quantity <= 1:
-                await session.delete(inv)
-            else:
-                inv.quantity -= 1
-            eq.item_id = body.item_id
-
+        eq.item_id = body.item_id
         await session.commit()
         return {'status': 'ok'}
 
@@ -458,16 +438,7 @@ async def buy_shop_item(vk_id: int, item_id: int):
 
         player.gold -= price
 
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item.id,
-            )
-        )).scalars().first()
-        if inv is None:
-            session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
-        else:
-            inv.quantity += 1
-
+        if not await add_item_to_inventory(session, player.id, item):
+            raise HTTPException(status_code=400, detail='Inventory full')
         await session.commit()
         return {'status': 'ok', 'gold': player.gold}

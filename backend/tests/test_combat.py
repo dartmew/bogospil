@@ -1,3 +1,5 @@
+import pytest
+
 from app.domain import combat
 
 
@@ -38,4 +40,10 @@ def test_escape_chance():
 
 def test_max_hp_with_hp_bonus():
     assert combat.max_hp(2, 0, 0) == 30     # 20 + 2*5
-    assert combat.max_hp(2, 0, 50) == 45
+    assert combat.max_hp(2, 0, 50) == 45    # 30 * 1.5
+
+
+def test_skill_power_multiplier():
+    assert combat.skill_power_multiplier(0) == 1.0
+    assert combat.skill_power_multiplier(100) == 2.0
+    assert combat.skill_power_multiplier(5) == pytest.approx(1.05)

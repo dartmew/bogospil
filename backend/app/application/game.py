@@ -47,12 +47,14 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
     if rng.random() >= combat.hit_chance(attacker.accuracy, monster.agility):
         return AttackResult(hit=False, damage=0, crit=False), monster.hp
 
+    skill_mult = combat.skill_power_multiplier(stats.concentration)
+
     if 'damage' in effects:
-        base = effects['damage']
+        base = effects['damage'] * skill_mult
         crit = False
     else:
         mult = effects.get('damage_mult', 1)
-        base = attacker.damage * mult * rng.uniform(0.85, 1.15)
+        base = attacker.damage * mult * rng.uniform(0.85, 1.15) * skill_mult
         crit = rng.random() < combat.crit_chance(attacker.luck)
         if crit:
             base *= 1.5
@@ -95,10 +97,14 @@ def action_delay(satiety: int) -> int:
 
 
 LOOT_TABLES = {
-    'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10)],
-    'runner':  [('potion_hp', 30), ('food_bread', 40), ('artifact_stat', 15), ('sword_t1', 15)],
-    'shooter': [('artifact_stat', 30), ('potion_hp', 30), ('food_bread', 20), ('body_t1', 20)],
-    'guardian': [('sword_t2', 25), ('body_t2', 25), ('artifact_stat', 25), ('potion_hp', 25)],
+    'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10),
+                ('book_strength_bonus', 5), ('book_toughness', 5)],
+    'runner':  [('potion_hp', 30), ('food_bread', 40), ('artifact_stat', 15), ('sword_t1', 15),
+                ('book_agility_bonus', 5), ('book_luck_bonus', 5)],
+    'shooter': [('artifact_stat', 30), ('potion_hp', 30), ('food_bread', 20), ('body_t1', 20),
+                ('book_accuracy_bonus', 5), ('book_armor_bonus', 5)],
+    'guardian': [('sword_t2', 25), ('body_t2', 25), ('artifact_stat', 25), ('potion_hp', 25),
+                 ('book_power_strike', 10), ('book_fireball', 10), ('book_quick_stab', 10)],
 }
 
 ITEM_TIERS = {
@@ -122,3 +128,17 @@ def roll_loot(archetype_key: str, floor: int, guardian: bool = False, rng: rando
     keys = [k for k, _ in pool]
     weights = [w for _, w in pool]
     return rng.choices(keys, weights=weights, k=1)[0]
+
+
+GUARDIAN_BASE_CHANCE = 0.10
+GUARDIAN_PITY_LIMIT = 15
+
+
+def should_spawn_guardian(pity: int, frontier: bool, rng: random.Random | None = None) -> bool:
+    '''Встретить ли Хранителя: только на переднем этаже; 10% или подкидка после 15.'''
+    if not frontier:
+        return False
+    if pity >= GUARDIAN_PITY_LIMIT:
+        return True
+    rng = rng or random.Random()
+    return rng.random() < GUARDIAN_BASE_CHANCE

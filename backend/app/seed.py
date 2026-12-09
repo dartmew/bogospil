@@ -16,9 +16,9 @@ ITEMS = [
     {'key': 'sword_t2', 'name': 'Меч стражника', 'type': 'weapon', 'tier': 2, 'effects': {'damage': 12}},
     {'key': 'body_t1', 'name': 'Кожаный доспех', 'type': 'armor_body', 'tier': 1, 'effects': {'armor': 3}},
     {'key': 'body_t2', 'name': 'Стальной доспех', 'type': 'armor_body', 'tier': 2, 'effects': {'armor': 8}},
-    {'key': 'potion_hp', 'name': 'Зелье лечения', 'type': 'consumable', 'tier': 1, 'effects': {'heal_percent': 100}},
-    {'key': 'food_bread', 'name': 'Хлеб', 'type': 'food', 'tier': 1, 'effects': {'satiety': 100}},
-    {'key': 'artifact_stat', 'name': 'Артефакт', 'type': 'artifact', 'tier': 1, 'effects': {'stat_bonus': 1}},
+    {'key': 'potion_hp', 'name': 'Зелье лечения', 'type': 'consumable', 'tier': 1, 'stackable': True, 'effects': {'heal_percent': 100}},
+    {'key': 'food_bread', 'name': 'Хлеб', 'type': 'food', 'tier': 1, 'stackable': True, 'effects': {'satiety': 100}},
+    {'key': 'artifact_stat', 'name': 'Артефакт', 'type': 'artifact', 'tier': 1, 'stackable': True, 'effects': {'stat_bonus': 1}},
 ]
 
 SKILLS = [
@@ -44,6 +44,24 @@ async def seed():
             session.add_all([Item(**i) for i in ITEMS])
         if await session.scalar(select(func.count()).select_from(Skill)) == 0:
             session.add_all([Skill(**s) for s in SKILLS])
+        await session.flush()  # навыки получают id
+
+        # книги-навыки: по одной книге на каждый навык
+        skills = (await session.execute(select(Skill))).scalars().all()
+        for skill in skills:
+            book_key = f'book_{skill.key}'
+            exists = (await session.execute(select(Item).where(Item.key == book_key))).scalar_one_or_none()
+            if exists is None:
+                session.add(Item(
+                    key=book_key,
+                    name=f'Книга: {skill.name}',
+                    type='book',
+                    rarity='rare',
+                    tier=1,
+                    effects={'skill_id': skill.id},
+                    stackable=True,
+                    description=f'Позволяет изучить навык «{skill.name}».',
+                ))
         await session.commit()
         print('Seed завершён')
 

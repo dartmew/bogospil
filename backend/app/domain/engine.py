@@ -32,6 +32,7 @@ class PlayerStats:
     endurance: int
     luck: int
     accuracy: int
+    concentration: int
     hp: int
     trauma_count: int
     weapon_damage: float = 0.0

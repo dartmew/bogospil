@@ -54,7 +54,7 @@ def test_roll_attack_miss():
 
 def test_player_to_combatant():
     stats = engine.PlayerStats(
-        strength=5, agility=5, endurance=5, luck=5, accuracy=5,
+        strength=5, agility=5, endurance=5, luck=5, accuracy=5, concentration=5,
         hp=45, trauma_count=0,
         weapon_damage=5.0, armor=3.0, penetration=1.0,
     )

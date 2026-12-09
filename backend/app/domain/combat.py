@@ -50,3 +50,8 @@ def max_hp(endurance: int, trauma_count: int = 0, hp_bonus_percent: float = 0.0)
     trauma_mult = max(0.05, 1.0 - trauma_count * 0.05)
     bonus_mult = 1 + hp_bonus_percent / 100
     return max(1, round(base * trauma_mult * bonus_mult))
+
+
+def skill_power_multiplier(concentration: float) -> float:
+    '''Множитель силы навыков: 1 + Концентрация × 0.01.'''
+    return 1 + concentration * 0.01

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.application.services import equipment_bonuses, passive_bonuses
+from app.application.services import equipment_bonuses, passive_bonuses, can_add_item
 
 
 def _eq(slot_name: str, effects):
@@ -63,3 +63,10 @@ def test_passive_bonuses_sums_stats():
     assert b['agility'] == 0
     assert b['luck'] == 0
     assert b['accuracy'] == 0
+
+
+def test_can_add_item():
+    assert can_add_item(True, True, 10) is True     # стакается поверх, даже если 10/10
+    assert can_add_item(True, False, 10) is False   # стакается, но предмета ещё нет → нужна ячейка
+    assert can_add_item(False, False, 10) is False  # нестакается + полон
+    assert can_add_item(False, False, 9) is True    # есть место

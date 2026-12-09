@@ -266,6 +266,9 @@ async def attack_handler(message: Message) -> None:
             )
         else:
             text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+        
+        if turn.loot_lost:
+            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
         kb = floor_keyboard(turn.player)
     elif turn.defeat:
         lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
@@ -311,6 +314,9 @@ async def use_skill_button_handler(message: Message) -> None:
             )
         else:
             text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+        
+        if turn.loot_lost:
+            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
         kb = floor_keyboard(turn.player)
     elif turn.defeat:
         lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''

@@ -1,5 +1,5 @@
 from app.application import game
-from app.domain.engine import PlayerStats, monster_to_combatant
+from app.domain.engine import PlayerStats, monster_to_combatant, Combatant
 from app.domain.events import AttackEvent, ChestEvent, LabyrinthEvent, ThiefEvent
 from app.domain.monster import Archetype, Monster
 
@@ -30,7 +30,7 @@ class FakeRng:
 
 def make_stats() -> PlayerStats:
     return PlayerStats(strength=5, agility=5, endurance=5, luck=5,
-                       accuracy=5, hp=45, trauma_count=0)
+                       accuracy=5, concentration=5, hp=45, trauma_count=0)
 
 
 def make_monster():
@@ -113,3 +113,28 @@ def test_start_guardian_battle():
 def test_try_sneak_success():
     stats, monster = make_stats(), make_monster()
     assert game.try_sneak(stats, monster, FakeRng(0.0)) is True
+
+
+def test_player_skill_attack_applies_concentration():
+    stats = PlayerStats(strength=5, agility=5, endurance=5, luck=5,
+                        accuracy=100, concentration=100, hp=45, trauma_count=0)
+    monster = Combatant(name='Моб', hp=50, max_hp=50, damage=5.0,
+                        accuracy=5.0, agility=5.0, armor=0.0)
+    result, new_hp = game.player_skill_attack(stats, monster, {'damage': 10}, FakeRng(0.0))
+    assert result.hit is True
+    assert result.damage == 20     # 10 × (1 + 100×0.01)
+    assert new_hp == 30
+
+
+def test_should_spawn_guardian_not_frontier():
+    assert game.should_spawn_guardian(0, False, FakeRng(0.0)) is False
+
+
+def test_should_spawn_guardian_pity_guaranteed():
+    assert game.should_spawn_guardian(15, True, FakeRng(1.0)) is True
+    assert game.should_spawn_guardian(20, True, FakeRng(1.0)) is True
+
+
+def test_should_spawn_guardian_natural_chance():
+    assert game.should_spawn_guardian(0, True, FakeRng(0.05)) is True    # 0.05 < 0.10
+    assert game.should_spawn_guardian(0, True, FakeRng(0.50)) is False   # 0.50 >= 0.10
