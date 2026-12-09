@@ -1,0 +1,65 @@
+from types import SimpleNamespace
+
+from app.application.services import equipment_bonuses, passive_bonuses
+
+
+def _eq(slot_name: str, effects):
+    """Фейковая пара (EquipmentSlot, Item) — ровно то, что возвращает SQLAlchemy."""
+    return (SimpleNamespace(slot=slot_name), SimpleNamespace(effects=effects))
+
+
+def test_equipment_bonuses_weapon_and_armor():
+    rows = [
+        _eq('weapon', {'damage': 5, 'penetration': 1}),
+        _eq('body', {'armor': 3}),
+        _eq('head', {'armor': 2}),
+    ]
+    b = equipment_bonuses(rows)
+    assert b['weapon_damage'] == 5
+    assert b['penetration'] == 1
+    assert b['armor'] == 5          # 3 + 2
+    assert b['luck_bonus'] == 0
+    assert b['accuracy_bonus'] == 0
+
+
+def test_equipment_bonuses_jewelry():
+    rows = [
+        _eq('necklace', {'luck_bonus': 2, 'accuracy_bonus': 1}),
+        _eq('ring1', {'luck_bonus': 1}),
+    ]
+    b = equipment_bonuses(rows)
+    assert b['luck_bonus'] == 3     # 2 + 1
+    assert b['accuracy_bonus'] == 1
+    assert b['weapon_damage'] == 0
+    assert b['armor'] == 0
+    assert b['penetration'] == 0
+
+
+def test_equipment_bonuses_empty_slot_and_missing_effects():
+    rows = [
+        (SimpleNamespace(slot='ring2'), None),  # пустой слот (item is None)
+        _eq('weapon', {}),                      # нет ключей effects
+        _eq('weapon', None),                    # effects = None
+    ]
+    b = equipment_bonuses(rows)
+    assert b['weapon_damage'] == 0
+    assert b['armor'] == 0
+    assert b['penetration'] == 0
+    assert b['luck_bonus'] == 0
+    assert b['accuracy_bonus'] == 0
+
+
+def test_passive_bonuses_sums_stats():
+    b = passive_bonuses([
+        {'strength_bonus': 2},
+        {'strength_bonus': 1, 'armor_bonus': 3},
+        {'hp_bonus_percent': 10},
+        {},
+        None,
+    ])
+    assert b['strength'] == 3
+    assert b['armor'] == 3
+    assert b['hp_bonus_percent'] == 10
+    assert b['agility'] == 0
+    assert b['luck'] == 0
+    assert b['accuracy'] == 0

@@ -34,3 +34,8 @@ def test_crit_chance():
 def test_escape_chance():
     assert combat.escape_chance(5, 5) == 0.5
     assert combat.escape_chance(100, 0) == 0.8   # верхний предел
+
+
+def test_max_hp_with_hp_bonus():
+    assert combat.max_hp(2, 0, 0) == 30     # 20 + 2*5
+    assert combat.max_hp(2, 0, 50) == 45

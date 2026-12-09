@@ -11,7 +11,9 @@ from app.domain.events import ALL_EVENTS, EventResult
 from app.domain.monster import Archetype as DomainArchetype
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
-from app.infrastructure.models import Archetype as ORMArchetype, Player, Item, InventoryItem, Skill, SkillSlot
+from app.infrastructure.models import (
+    Archetype as ORMArchetype, Player, Item, EquipmentSlot, InventoryItem, Skill, SkillSlot,
+)
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
@@ -20,6 +22,49 @@ from app.infrastructure.trauma_repository import TraumaRepository
 from app.infrastructure.redis import redis_client
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
+
+ARMOR_SLOTS = ('head', 'body', 'legs', 'feet', 'hands')
+JEWELRY_SLOTS = ('necklace', 'ring1', 'ring2')
+
+PASSIVE_STAT_KEYS = {
+    'strength_bonus': 'strength',
+    'agility_bonus': 'agility',
+    'luck_bonus': 'luck',
+    'accuracy_bonus': 'accuracy',
+    'armor_bonus': 'armor',
+    'hp_bonus_percent': 'hp_bonus_percent',
+}
+
+
+def passive_bonuses(skill_effects: list[dict]) -> dict:
+    '''Суммирует бонусы пассивных навыков по списку их effects.'''
+    out = {'strength': 0, 'agility': 0, 'luck': 0, 'accuracy': 0, 'armor': 0, 'hp_bonus_percent': 0.0}
+    for fx in skill_effects:
+        fx = fx or {}
+        for key, target in PASSIVE_STAT_KEYS.items():
+            if key in fx:
+                out[target] += fx[key]
+    return out
+
+
+def equipment_bonuses(eq_rows) -> dict:
+    '''Суммирует боевые бонусы экипировки: урон/броня/пробивание + вторичные статы украшений.'''
+    weapon_damage = armor = penetration = 0.0
+    luck_bonus = accuracy_bonus = 0
+    for slot, item in eq_rows:
+        if item is None:
+            continue
+        fx = item.effects or {}
+        if slot.slot == 'weapon':
+            weapon_damage += fx.get('damage', 0)
+            penetration += fx.get('penetration', 0)
+        elif slot.slot in ARMOR_SLOTS:
+            armor += fx.get('armor', 0)
+        elif slot.slot in JEWELRY_SLOTS:
+            luck_bonus += fx.get('luck_bonus', 0)
+            accuracy_bonus += fx.get('accuracy_bonus', 0)
+    return dict(weapon_damage=weapon_damage, armor=armor, penetration=penetration,
+                luck_bonus=luck_bonus, accuracy_bonus=accuracy_bonus)
 
 
 @dataclass
@@ -38,18 +83,47 @@ class BattleTurn:
     on_cooldown: bool = False
     cooldown_remaining: int = 0
     skill_name: str = ''
+    loot_name: str = ''
 
 
-def to_player_stats(player: Player) -> PlayerStats:
+async def to_combat_stats(session, player: Player) -> PlayerStats:
+    '''Полный боевой снимок: базовые статы + экипировка + пассивные навыки.'''
+    eq_rows = (await session.execute(
+        select(EquipmentSlot, Item)
+        .outerjoin(Item, EquipmentSlot.item_id == Item.id)
+        .where(EquipmentSlot.player_id == player.id)
+    )).all()
+    b = equipment_bonuses(eq_rows)
+
+    passive_rows = (await session.execute(
+        select(SkillSlot, Skill)
+        .join(Skill, SkillSlot.skill_id == Skill.id)
+        .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'passive')
+    )).all()
+    p = passive_bonuses([skill.effects or {} for _, skill in passive_rows])
+
     return PlayerStats(
-        strength=player.strength,
-        agility=player.agility,
+        strength=player.strength + p['strength'],
+        agility=player.agility + p['agility'],
         endurance=player.endurance,
-        luck=player.luck,
-        accuracy=player.accuracy,
+        luck=player.luck + b['luck_bonus'] + p['luck'],
+        accuracy=player.accuracy + b['accuracy_bonus'] + p['accuracy'],
         hp=player.hp,
         trauma_count=player.trauma_count,
+        weapon_damage=b['weapon_damage'],
+        armor=b['armor'] + p['armor'],
+        penetration=b['penetration'],
+        hp_bonus_percent=p['hp_bonus_percent'],
     )
+
+
+async def passive_hp_bonus(session, player_id: int) -> float:
+    rows = (await session.execute(
+        select(SkillSlot, Skill)
+        .join(Skill, SkillSlot.skill_id == Skill.id)
+        .where(SkillSlot.player_id == player_id, SkillSlot.slot_type == 'passive')
+    )).all()
+    return sum((skill.effects or {}).get('hp_bonus_percent', 0) for _, skill in rows)
 
 
 def to_domain_archetype(a: ORMArchetype) -> DomainArchetype:
@@ -157,6 +231,26 @@ async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
     return player, monster
 
 
+async def _grant_loot(session, player: Player, item_key: str | None) -> str:
+    '''Выдать лут в инвентарь. Возвращает название предмета (или '').'''
+    if item_key is None:
+        return ''
+    item = (await session.execute(select(Item).where(Item.key == item_key))).scalar_one_or_none()
+    if item is None:
+        return ''
+    inv = (await session.execute(
+        select(InventoryItem).where(
+            InventoryItem.player_id == player.id,
+            InventoryItem.item_id == item.id,
+        )
+    )).scalars().first()
+    if inv is None:
+        session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
+    else:
+        inv.quantity += 1
+    return item.name
+
+
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     '''Сражаться: начать бой.'''
     player, monster = await _generate_monster(vk_id)
@@ -166,8 +260,15 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
 
 async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
     player, monster = await _generate_monster(vk_id)
-    player = await spend_satiety(vk_id, 2)
-    success = game.try_sneak(to_player_stats(player), monster)
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            player = await repo.create(vk_id)
+        player.satiety = max(0, player.satiety - 2)
+        stats = await to_combat_stats(session, player)
+        success = game.try_sneak(stats, monster)
+        await repo.save(player)
     if not success:
         await BattleRepository().save(vk_id, monster)
     return success, player, monster
@@ -181,8 +282,9 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             player = await repo.create(vk_id)
+        stats = await to_combat_stats(session, player)
         result, new_gold, new_hp = game.resolve_event(
-            to_player_stats(player), player.gold, event, option_index,
+            stats, player.gold, event, option_index,
         )
         player.gold = new_gold
         player.hp = new_hp
@@ -215,7 +317,7 @@ async def do_attack(vk_id: int) -> BattleTurn:
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
 
-        stats = to_player_stats(player)
+        stats = await to_combat_stats(session, player)
         player_hit, new_monster_hp = game.player_attack(stats, monster)
         monster.hp = new_monster_hp
 
@@ -228,8 +330,9 @@ async def do_attack(vk_id: int) -> BattleTurn:
                 player.max_floor = player.current_floor + 1
             player.trophies += trophies
             player.reputation += rep
+            loot_name = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
             await repo.save(player)
-            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep)
+            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
@@ -261,13 +364,14 @@ async def do_flee(vk_id: int) -> BattleTurn:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
 
         player.satiety = max(0, player.satiety - 5)
+        stats = await to_combat_stats(session, player)
 
-        if game.try_flee(to_player_stats(player), monster):
+        if game.try_flee(stats, monster):
             await battle_repo.delete(vk_id)
             await repo.save(player)
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
-        monster_hit, new_player_hp = game.monster_attack(to_player_stats(player), monster)
+        monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
 
         if player.hp <= 0:
@@ -296,7 +400,7 @@ async def start_rest(vk_id: int) -> tuple[str, Player, int]:
         remaining = await DeathRepository().remaining(vk_id)
         if remaining is not None:
             return 'dead', player, 0
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
         if player.hp >= max_hp:
             return 'full', player, 0
         hp_pct = round(player.hp / max_hp * 100)
@@ -312,7 +416,7 @@ async def complete_rest(vk_id: int) -> Player | None:
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             return None
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
         player.hp = max_hp
         await repo.save(player)
         return player
@@ -329,7 +433,7 @@ async def resurrect_player(vk_id: int) -> Player | None:
         player = await repo.get_by_vk_id(vk_id)
         if player is None or player.hp > 0:
             return None
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
         player.hp = max(1, round(max_hp * 0.05))
         player.satiety = max(0, player.satiety - 30)
         await repo.save(player)
@@ -351,18 +455,6 @@ async def eat_food(vk_id: int) -> tuple[str, Player]:
         player.satiety = 100
         await repo.save(player)
         return 'ok', player
-
-
-async def spend_satiety(vk_id: int, amount: int) -> Player:
-    '''Списать сытость. Возвращает обновлённого игрока.'''
-    async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
-        player.satiety = max(0, player.satiety - amount)
-        await repo.save(player)
-        return player
 
 
 async def is_event_pending(vk_id: int) -> bool:
@@ -421,7 +513,7 @@ async def remove_trauma(vk_id: int) -> tuple[str, Player]:
             return 'no_trauma', player
         if await TraumaRepository().is_free_available(vk_id):
             player.trauma_count = 0
-            player.hp = combat.max_hp(player.endurance, 0)
+            player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
             await repo.save(player)
             await TraumaRepository().mark_free_used(vk_id)
             return 'free', player
@@ -429,7 +521,7 @@ async def remove_trauma(vk_id: int) -> tuple[str, Player]:
             return 'no_reputation', player
         player.reputation -= 50
         player.trauma_count = 0
-        player.hp = combat.max_hp(player.endurance, 0)
+        player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
         await repo.save(player)
         return 'paid', player
 
@@ -476,7 +568,7 @@ async def use_potion(vk_id: int, item_id: int):
             return 'no_item', player, 0
 
         effects = item.effects or {}
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
+        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
         healed = 0
         if 'heal_percent' in effects:
             heal = round(max_hp * effects['heal_percent'] / 100)
@@ -543,7 +635,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             return BattleTurn(player, monster, AttackResult(False, 0, False), None,
                               on_cooldown=True, cooldown_remaining=remaining, skill_name=skill.name)
 
-        stats = to_player_stats(player)
+        stats = await to_combat_stats(session, player)
         player_hit, new_monster_hp = game.player_skill_attack(stats, monster, skill.effects or {})
         monster.hp = new_monster_hp
 
@@ -561,8 +653,9 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
                 player.max_floor = player.current_floor + 1
             player.trophies += trophies
             player.reputation += rep
+            loot_name = await _grant_loot(session, player, game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian))
             await repo.save(player)
-            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep)
+            return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies, reputation=rep, loot_name=loot_name, skill_name=skill.name)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
@@ -572,8 +665,8 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             lost = apply_death_penalty(player)
             await repo.save(player)
             await DeathRepository().mark_death(vk_id)
-            return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost)
+            return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost, skill_name=skill.name)
 
         await repo.save(player)
         await battle_repo.save(vk_id, monster)
-        return BattleTurn(player, monster, player_hit, monster_hit)
+        return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name)

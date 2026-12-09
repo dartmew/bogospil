@@ -14,7 +14,7 @@ from app.adapters.rest.schemas import (
     EquipmentOut, EquipmentSetIn, InventoryItemOut, ItemOut, PlayerOut,
     SkillOut, SkillSetIn, SkillSlotOut,
 )
-
+from app.application.services import to_combat_stats
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
 
@@ -45,7 +45,8 @@ def _sell_price(item: Item) -> int:
 router = APIRouter(prefix='/players', tags=['players'])
 
 
-def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0) -> PlayerOut:
+def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0, 
+                max_hp: int | None = None) -> PlayerOut:
     return PlayerOut(
         vk_id=player.vk_id,
         max_floor=player.max_floor,
@@ -57,7 +58,7 @@ def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: in
         accuracy=player.accuracy,
         concentration=player.concentration,
         hp=player.hp,
-        max_hp=combat.max_hp(player.endurance, player.trauma_count),
+        max_hp=max_hp if max_hp is not None else combat.max_hp(player.endurance, player.trauma_count),
         satiety=player.satiety,
         gold=player.gold,
         reputation=player.reputation,
@@ -76,27 +77,15 @@ async def get_player(vk_id: int):
         if player is None:
             raise HTTPException(status_code=404, detail='Player not found')
 
-        eq_rows = (await session.execute(
-            select(EquipmentSlot, Item)
-            .outerjoin(Item, EquipmentSlot.item_id == Item.id)
-            .where(EquipmentSlot.player_id == player.id)
-        )).all()
-
-        weapon_damage = 0
-        penetration = 0
-        armor = 0
-        for slot, item in eq_rows:
-            if item is None:
-                continue
-            effects = item.effects or {}
-            if slot.slot == 'weapon':
-                weapon_damage += effects.get('damage', 0)
-                penetration += effects.get('penetration', 0)
-            elif slot.slot in ('head', 'body', 'legs', 'feet', 'hands'):
-                armor += effects.get('armor', 0)
-
-        attack = player.strength * 2 + weapon_damage
-        return _player_out(player, attack=attack, armor=armor, penetration=penetration)
+        eq = await to_combat_stats(session, player)
+        attack = player.strength * 2 + round(eq.weapon_damage)
+        return _player_out(
+            player,
+            attack=attack,
+            armor=round(eq.armor),
+            penetration=round(eq.penetration),
+            max_hp=combat.max_hp(player.endurance, player.trauma_count, eq.hp_bonus_percent),
+        )
 
 
 async def _ensure_skill_slots(session, player_id: int) -> None:

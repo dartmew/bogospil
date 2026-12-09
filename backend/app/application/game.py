@@ -9,7 +9,6 @@ from app.domain.monster import Archetype, generate_monster, generate_guardian
 
 
 def pick_event(rng: random.Random | None = None) -> ResearchEvent:
-    '''Случайно выбирает событие «Исследовать» с учётом весов.'''
     rng = rng or random.Random()
     weights = [cls.weight for cls in ALL_EVENTS]
     event_cls = rng.choices(ALL_EVENTS, weights=weights, k=1)[0]
@@ -18,7 +17,6 @@ def pick_event(rng: random.Random | None = None) -> ResearchEvent:
 
 def start_battle(floor: int, archetypes: list[Archetype],
                  rng: random.Random | None = None) -> Combatant:
-    '''Генерирует монстра для боя.'''
     rng = rng or random.Random()
     archetype = rng.choice(archetypes)
     return monster_to_combatant(generate_monster(archetype, floor))
@@ -26,10 +24,9 @@ def start_battle(floor: int, archetypes: list[Archetype],
 
 def resolve_event(stats: PlayerStats, gold: int, event: ResearchEvent,
                   option_index: int = 0, rng: random.Random | None = None) -> tuple[EventResult, int, int]:
-    '''Вычисляет исход события. Возвращает (result, new_gold, new_hp).'''
     rng = rng or random.Random()
     result = event.resolve(rng, gold=gold, option_index=option_index)
-    hp_max = combat.max_hp(stats.endurance, stats.trauma_count)
+    hp_max = combat.max_hp(stats.endurance, stats.trauma_count, stats.hp_bonus_percent)
     new_gold = max(0, gold + result.gold_delta)
     new_hp = max(0, min(stats.hp + result.hp_delta, hp_max))
     return result, new_gold, new_hp
@@ -37,7 +34,6 @@ def resolve_event(stats: PlayerStats, gold: int, event: ResearchEvent,
 
 def player_attack(stats: PlayerStats, monster: Combatant,
                   rng: random.Random | None = None) -> tuple[AttackResult, int]:
-    '''Игрок атакует. Возвращает (result, new_monster_hp).'''
     attacker = player_to_combatant(stats)
     result = roll_attack(attacker, monster, rng)
     return result, max(0, monster.hp - result.damage)
@@ -45,7 +41,6 @@ def player_attack(stats: PlayerStats, monster: Combatant,
 
 def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
                         rng: random.Random | None = None) -> tuple[AttackResult, int]:
-    '''Игрок использует активный навык. Возвращает (result, new_monster_hp).'''
     attacker = player_to_combatant(stats)
     rng = rng or random.Random()
 
@@ -68,33 +63,28 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
 
 def monster_attack(stats: PlayerStats, monster: Combatant,
                    rng: random.Random | None = None) -> tuple[AttackResult, int]:
-    '''Монстр атакует. Возвращает (result, new_player_hp).'''
     defender = player_to_combatant(stats)
     result = roll_attack(monster, defender, rng)
     return result, max(0, stats.hp - result.damage)
 
 
 def try_flee(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
-    '''Попытка побега. True — удалось сбежать.'''
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
     return rng.random() < combat.escape_chance(player_c.agility, monster.agility)
 
 
 def start_guardian_battle(floor: int) -> Combatant:
-    '''Генерирует Хранителя этажа для боя.'''
     return monster_to_combatant(generate_guardian(floor))
 
 
 def try_sneak(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
-    '''Прокрасться мимо врага. True — удалось.'''
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
     return rng.random() < combat.sneak_chance(player_c.agility, monster.agility)
 
 
 def action_delay(satiety: int) -> int:
-    '''Задержка действия по сытости (секунды).'''
     if satiety >= 60:
         return 2
     if satiety >= 30:
@@ -102,3 +92,33 @@ def action_delay(satiety: int) -> int:
     if satiety >= 1:
         return 25
     return 90
+
+
+LOOT_TABLES = {
+    'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10)],
+    'runner':  [('potion_hp', 30), ('food_bread', 40), ('artifact_stat', 15), ('sword_t1', 15)],
+    'shooter': [('artifact_stat', 30), ('potion_hp', 30), ('food_bread', 20), ('body_t1', 20)],
+    'guardian': [('sword_t2', 25), ('body_t2', 25), ('artifact_stat', 25), ('potion_hp', 25)],
+}
+
+ITEM_TIERS = {
+    'potion_hp': 1, 'food_bread': 1, 'sword_t1': 1, 'body_t1': 1, 'artifact_stat': 1,
+    'sword_t2': 2, 'body_t2': 2,
+}
+
+LOOT_CHANCE = 0.4
+
+
+def roll_loot(archetype_key: str, floor: int, guardian: bool = False, rng: random.Random | None = None) -> str | None:
+    '''Выпадение лута по архетипу монстра. Возвращает item key или None.'''
+    rng = rng or random.Random()
+    chance = 1.0 if guardian else LOOT_CHANCE
+    if rng.random() >= chance:
+        return None
+    table = LOOT_TABLES.get(archetype_key, [])
+    pool = [(k, w) for (k, w) in table if ITEM_TIERS.get(k, 1) <= floor]
+    if not pool:
+        return None
+    keys = [k for k, _ in pool]
+    weights = [w for _, w in pool]
+    return rng.choices(keys, weights=weights, k=1)[0]

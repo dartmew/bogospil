@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+
 @dataclass
 class Archetype:
     key: str
@@ -22,6 +23,7 @@ class Monster:
     agility: float
     accuracy: float
     is_guardian: bool = False
+    archetype_key: str = ''
 
 
 def generate_monster(archetype: Archetype, floor: int) -> Monster:
@@ -38,6 +40,7 @@ def generate_monster(archetype: Archetype, floor: int) -> Monster:
         armor=armor,
         agility=stats * archetype.agility_mod,
         accuracy=stats * archetype.accuracy_mod,
+        archetype_key=archetype.key,
     )
 
 
@@ -57,4 +60,5 @@ def generate_guardian(floor: int) -> Monster:
         agility=stats,
         accuracy=stats,
         is_guardian=True,
+        archetype_key='guardian',
     )

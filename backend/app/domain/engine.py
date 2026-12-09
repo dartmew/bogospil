@@ -11,13 +11,14 @@ class Combatant:
     name: str
     hp: int
     max_hp: int
-    damage: float       # сила атаки (уже с оружием/модификаторами)
+    damage: float
     accuracy: float
     agility: float
     armor: float
     penetration: float = 0.0
     luck: float = 0.0
     is_guardian: bool = False
+    archetype_key: str = ''
 
     @property
     def is_alive(self) -> bool:
@@ -33,6 +34,10 @@ class PlayerStats:
     accuracy: int
     hp: int
     trauma_count: int
+    weapon_damage: float = 0.0
+    armor: float = 0.0
+    penetration: float = 0.0
+    hp_bonus_percent: float = 0.0
 
 
 @dataclass
@@ -52,26 +57,21 @@ def monster_to_combatant(monster: Monster) -> Combatant:
         agility=monster.agility,
         armor=monster.armor,
         is_guardian=monster.is_guardian,
+        archetype_key=monster.archetype_key,
     )
 
 
-def player_to_combatant(
-    player: PlayerStats,
-    weapon_damage: float = 0.0,
-    weapon_penetration: float = 0.0,
-    armor: float = 0.0,
-) -> Combatant:
-    '''Собирает боевые статы игрока из ORM + экипировки.'''
-    hp_max = combat.max_hp(player.endurance, player.trauma_count)
+def player_to_combatant(player: PlayerStats) -> Combatant:
+    hp_max = combat.max_hp(player.endurance, player.trauma_count, player.hp_bonus_percent)
     return Combatant(
         name='Игрок',
         hp=min(player.hp, hp_max),
         max_hp=hp_max,
-        damage=combat.attack_power(player.strength, weapon_damage),
+        damage=combat.attack_power(player.strength, player.weapon_damage),
         accuracy=player.accuracy,
         agility=player.agility,
-        armor=armor,
-        penetration=weapon_penetration,
+        armor=player.armor,
+        penetration=player.penetration,
         luck=player.luck,
     )
 
