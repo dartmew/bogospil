@@ -152,13 +152,10 @@ async def down_handler(message: Message) -> None:
     if player.current_floor <= 1:
         await message.answer('Ниже некуда — это первый этаж.', keyboard=floor_keyboard(player))
         return
-    reason, player, delay = await services.try_start_action(message.from_id)
-    if reason == 'event':
-        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+    result = await start_delayed_action(message)
+    if result is None:
         return
-    if reason == 'action':
-        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
-        return
+    player, delay = result
     await message.answer(f'Спускаешься… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
     moved, player = await services.move_down(message.from_id)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy import select
 from app.domain import combat
 from app.infrastructure.db import async_session
@@ -11,6 +11,7 @@ from app.adapters.rest.schemas import (
     SkillOut, SkillSetIn, SkillSlotOut,
 )
 from app.application.services import to_combat_stats, add_item_to_inventory
+from app.adapters.rest.auth import get_vk_user
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
 
@@ -41,7 +42,7 @@ def _sell_price(item: Item) -> int:
 router = APIRouter(prefix='/players', tags=['players'])
 
 
-def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0, 
+def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0,
                 max_hp: int | None = None) -> PlayerOut:
     return PlayerOut(
         vk_id=player.vk_id,
@@ -66,8 +67,8 @@ def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: in
     )
 
 
-@router.get('/{vk_id}', response_model=PlayerOut)
-async def get_player(vk_id: int):
+@router.get('', response_model=PlayerOut)
+async def get_player(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -94,8 +95,8 @@ async def _ensure_skill_slots(session, player_id: int) -> None:
         await session.commit()
 
 
-@router.get('/{vk_id}/inventory')
-async def get_inventory(vk_id: int):
+@router.get('/inventory')
+async def get_inventory(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -126,8 +127,8 @@ async def get_inventory(vk_id: int):
         return {'inventory': inventory, 'equipment': equipment}
 
 
-@router.get('/{vk_id}/skills')
-async def get_skills(vk_id: int):
+@router.get('/skills')
+async def get_skills(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -153,8 +154,8 @@ async def get_skills(vk_id: int):
         return {'slots': slots}
 
 
-@router.post('/{vk_id}/skills/{slot_type}/{slot_index}/insert/{item_id}')
-async def insert_book(vk_id: int, slot_type: str, slot_index: int, item_id: int):
+@router.post('/skills/{slot_type}/{slot_index}/insert/{item_id}')
+async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -195,8 +196,8 @@ async def insert_book(vk_id: int, slot_type: str, slot_index: int, item_id: int)
         return {'status': 'ok'}
 
 
-@router.post('/{vk_id}/skills/{slot_type}/{slot_index}/remove')
-async def remove_book(vk_id: int, slot_type: str, slot_index: int):
+@router.post('/skills/{slot_type}/{slot_index}/remove')
+async def remove_book(slot_type: str, slot_index: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -227,8 +228,8 @@ async def remove_book(vk_id: int, slot_type: str, slot_index: int):
         return {'status': 'ok'}
 
 
-@router.post('/{vk_id}/equipment/{slot}')
-async def set_equipment(vk_id: int, slot: str, body: EquipmentSetIn):
+@router.post('/equipment/{slot}')
+async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(get_vk_user)):
     if slot not in SLOT_TO_TYPE:
         raise HTTPException(status_code=400, detail='Unknown slot')
 
@@ -291,8 +292,8 @@ async def set_equipment(vk_id: int, slot: str, body: EquipmentSetIn):
         return {'status': 'ok'}
 
 
-@router.post('/{vk_id}/inventory/{item_id}/sell')
-async def sell_item(vk_id: int, item_id: int):
+@router.post('/inventory/{item_id}/sell')
+async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -319,8 +320,8 @@ async def sell_item(vk_id: int, item_id: int):
         return {'status': 'ok', 'price': price, 'gold': player.gold}
 
 
-@router.post('/{vk_id}/inventory/{item_id}/drop')
-async def drop_item(vk_id: int, item_id: int):
+@router.post('/inventory/{item_id}/drop')
+async def drop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -360,8 +361,8 @@ async def _ensure_equipment_slots(session, player_id: int) -> None:
     await session.commit()
 
 
-@router.post('/{vk_id}/inventory/{item_id}/use')
-async def use_item(vk_id: int, item_id: int):
+@router.post('/inventory/{item_id}/use')
+async def use_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
@@ -408,8 +409,8 @@ async def shop_catalog():
         ]}
 
 
-@router.post('/{vk_id}/shop/buy/{item_id}')
-async def buy_shop_item(vk_id: int, item_id: int):
+@router.post('/shop/buy/{item_id}')
+async def buy_shop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:

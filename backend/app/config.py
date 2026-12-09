@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     postgres_db: str = 'bogospil'
     redis_url: str = 'redis://localhost:6379'
     vk_token: str = ''
+    vk_client_secret: str = ''
 
     @property
     def database_url(self) -> str:
