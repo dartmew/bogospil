@@ -1,9 +1,5 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
-
-from app.adapters.rest.schemas import (
-    EquipmentOut, InventoryItemOut, ItemOut, PlayerOut, SkillOut, SkillSlotOut,
-)
 from app.domain import combat
 from app.infrastructure.db import async_session
 from app.infrastructure.models import (
@@ -96,15 +92,6 @@ async def _ensure_skill_slots(session, player_id: int) -> None:
         for slot_type, slot_index in DEFAULT_SKILL_SLOTS:
             session.add(SkillSlot(player_id=player_id, slot_type=slot_type, slot_index=slot_index))
         await session.commit()
-
-
-@router.get('/{vk_id}', response_model=PlayerOut)
-async def get_player(vk_id: int):
-    async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
-        return _player_out(player)
 
 
 @router.get('/{vk_id}/inventory')
