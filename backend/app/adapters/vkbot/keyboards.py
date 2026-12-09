@@ -12,6 +12,14 @@ def start_keyboard() -> str:
     )
 
 
+def adventure_keyboard() -> str:
+    return (
+        Keyboard(one_time=True, inline=False)
+        .add(Text('К приключениям'), color=KeyboardButtonColor.POSITIVE)
+        .get_json()
+    )
+
+
 def city_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)

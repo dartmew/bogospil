@@ -15,7 +15,7 @@ from app.adapters.vkbot.keyboards import (
     battle_keyboard, city_keyboard, death_keyboard, event_keyboard,
     floor_keyboard, start_keyboard, tavern_keyboard, guild_keyboard,
     confirm_flee_keyboard, rest_keyboard, chapel_keyboard, confirm_trauma_keyboard,
-    potions_keyboard,
+    potions_keyboard, adventure_keyboard,
 )
 
 _rest_tasks: dict[int, asyncio.Task] = {}
@@ -110,7 +110,7 @@ WELCOME_TEXT = (
     '🗡️ Меч новобранца\n'
     '🧪 Зелье лечения ×2\n'
     '📕 Книга «Сильный удар»\n\n'
-    'Жми «Башня», когда будешь готов. И не продавай нож — пригодится.'
+    'Жми «К приключениям», чтобы войти в игру. И береги меч — он тебе ещё пригодится.'
 )
 
 
@@ -118,9 +118,15 @@ WELCOME_TEXT = (
 async def start_handler(message: Message) -> None:
     if await services.get_player(message.from_id) is None:
         await services.get_or_create_player(message.from_id)
-        await message.answer(WELCOME_TEXT, keyboard=city_keyboard())
+        await message.answer(WELCOME_TEXT, keyboard=adventure_keyboard())
     else:
         await message.answer('Ты в Городе — последнем оплоте людей у подножия Башни.', keyboard=city_keyboard())
+
+
+@bot.on.message(text='К приключениям')
+async def to_adventure_handler(message: Message) -> None:
+    await services.get_or_create_player(message.from_id)
+    await message.answer('Ты в Городе — последнем оплоте людей у подножия Башни.', keyboard=city_keyboard())
 
 
 @bot.on.message(text='Башня')

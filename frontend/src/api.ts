@@ -68,21 +68,15 @@ export interface SkillSlotOut {
 
 const DEV_VK_ID = 858864694;
 
-export async function getVkId(): Promise<number> {
-  try {
-    const data = await Promise.race([
-      bridge.send('VKWebAppGetLaunchParams'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('not in VK')), 1000)),
-    ]);
-    return (data as { vk_user_id: number }).vk_user_id;
-  } catch {
-    return DEV_VK_ID;
-  }
+// Сырые launch-параметры VK (включая sign). В веб-демо вне VK — фоллбэк на DEV_VK_ID.
+function withLaunch(path: string): string {
+  const q = window.location.search.replace(/^\?/, '');
+  const query = q || `vk_user_id=${DEV_VK_ID}`;
+  return `${path}${path.includes('?') ? '&' : '?'}${query}`;
 }
 
 export async function fetchPlayer(): Promise<Player> {
-  const vkId = await getVkId();
-  const res = await fetch(`/players/${vkId}`);
+  const res = await fetch(withLaunch('/players'));
   if (!res.ok) throw new Error('Player not found');
   return res.json();
 }
@@ -100,22 +94,19 @@ export async function getVkUser(): Promise<VkUser | null> {
 }
 
 export async function fetchInventory(): Promise<{ inventory: InventoryItemOut[]; equipment: EquipmentOut[] }> {
-  const vkId = await getVkId();
-  const res = await fetch(`/players/${vkId}/inventory`);
+  const res = await fetch(withLaunch('/players/inventory'));
   if (!res.ok) throw new Error('Inventory not found');
   return res.json();
 }
 
 export async function fetchSkills(): Promise<{ slots: SkillSlotOut[] }> {
-  const vkId = await getVkId();
-  const res = await fetch(`/players/${vkId}/skills`);
+  const res = await fetch(withLaunch('/players/skills'));
   if (!res.ok) throw new Error('Skills not found');
   return res.json();
 }
 
 export async function equipItem(slot: string, itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/equipment/${slot}`, {
+  await fetch(withLaunch(`/players/equipment/${slot}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ item_id: itemId }),
@@ -123,8 +114,7 @@ export async function equipItem(slot: string, itemId: number): Promise<void> {
 }
 
 export async function unequipItem(slot: string): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/equipment/${slot}`, {
+  await fetch(withLaunch(`/players/equipment/${slot}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ item_id: null }),
@@ -132,13 +122,11 @@ export async function unequipItem(slot: string): Promise<void> {
 }
 
 export async function sellItem(itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/inventory/${itemId}/sell`, { method: 'POST' });
+  await fetch(withLaunch(`/players/inventory/${itemId}/sell`), { method: 'POST' });
 }
 
 export async function dropItem(itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/inventory/${itemId}/drop`, { method: 'POST' });
+  await fetch(withLaunch(`/players/inventory/${itemId}/drop`), { method: 'POST' });
 }
 
 export async function fetchSkillCatalog(): Promise<{ skills: SkillOut[] }> {
@@ -148,18 +136,15 @@ export async function fetchSkillCatalog(): Promise<{ skills: SkillOut[] }> {
 }
 
 export async function insertBook(slotType: string, slotIndex: number, itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/skills/${slotType}/${slotIndex}/insert/${itemId}`, { method: 'POST' });
+  await fetch(withLaunch(`/players/skills/${slotType}/${slotIndex}/insert/${itemId}`), { method: 'POST' });
 }
 
 export async function removeBook(slotType: string, slotIndex: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/skills/${slotType}/${slotIndex}/remove`, { method: 'POST' });
+  await fetch(withLaunch(`/players/skills/${slotType}/${slotIndex}/remove`), { method: 'POST' });
 }
 
 export async function useItem(itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  await fetch(`/players/${vkId}/inventory/${itemId}/use`, { method: 'POST' });
+  await fetch(withLaunch(`/players/inventory/${itemId}/use`), { method: 'POST' });
 }
 
 export interface ShopItemOut {
@@ -174,7 +159,6 @@ export async function fetchShopCatalog(): Promise<{ items: ShopItemOut[] }> {
 }
 
 export async function buyShopItem(itemId: number): Promise<void> {
-  const vkId = await getVkId();
-  const res = await fetch(`/players/${vkId}/shop/buy/${itemId}`, { method: 'POST' });
+  const res = await fetch(withLaunch(`/players/shop/buy/${itemId}`), { method: 'POST' });
   if (!res.ok) throw new Error('Buy failed');
 }
