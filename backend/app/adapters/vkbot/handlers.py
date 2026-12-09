@@ -22,6 +22,32 @@ async def battle_kb(vk_id: int) -> str:
     return battle_keyboard(skills)
 
 
+async def send_turn_result(message: Message, turn, log: str) -> None:
+    '''Отправить исход хода: победа / поражение / продолжение боя.'''
+    if turn.victory:
+        if turn.monster.is_guardian:
+            text = (
+                f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+            )
+        else:
+            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+        if turn.loot_lost:
+            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
+        await message.answer(text, keyboard=floor_keyboard(turn.player))
+    elif turn.defeat:
+        lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
+        await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
+        await message.answer(
+            f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
+            keyboard=death_keyboard(),
+        )
+        asyncio.create_task(resurrect_later(message.from_id))
+    else:
+        text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
+        await message.answer(text, keyboard=await battle_kb(message.from_id))
+
+
 async def is_active_skill(event) -> bool:
     '''Правило: текст — имя активного навыка игрока в бою.'''
     if not await services.is_battling(event.from_id):
@@ -258,32 +284,7 @@ async def attack_handler(message: Message) -> None:
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
 
-    if turn.victory:
-        if turn.monster.is_guardian:
-            text = (
-                f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
-                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
-            )
-        else:
-            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
-        
-        if turn.loot_lost:
-            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
-        kb = floor_keyboard(turn.player)
-    elif turn.defeat:
-        lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
-        await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
-        await message.answer(
-            f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
-            keyboard=death_keyboard(),
-        )
-        asyncio.create_task(resurrect_later(message.from_id))
-        return
-    else:
-        text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
-        kb = await battle_kb(message.from_id)
-
-    await message.answer(text, keyboard=kb)
+    await send_turn_result(message, turn, log)
 
 
 @bot.on.message(func=is_active_skill)
@@ -306,32 +307,7 @@ async def use_skill_button_handler(message: Message) -> None:
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
 
-    if turn.victory:
-        if turn.monster.is_guardian:
-            text = (
-                f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
-                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
-            )
-        else:
-            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
-        
-        if turn.loot_lost:
-            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
-        kb = floor_keyboard(turn.player)
-    elif turn.defeat:
-        lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
-        await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
-        await message.answer(
-            f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
-            keyboard=death_keyboard(),
-        )
-        asyncio.create_task(resurrect_later(message.from_id))
-        return
-    else:
-        text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
-        kb = await battle_kb(message.from_id)
-
-    await message.answer(text, keyboard=kb)
+    await send_turn_result(message, turn, log)
 
 
 @bot.on.message(text='Зелья')
@@ -358,24 +334,11 @@ async def confirm_flee_handler(message: Message) -> None:
         return
 
     if turn.fled:
-        text = f'🏃 Ты сбежал!\n\n{player_status(turn.player)}'
-        kb = floor_keyboard(turn.player)
-    else:
-        log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
-        if turn.defeat:
-            lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''
-            await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
-            await message.answer(
-                f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
-                keyboard=death_keyboard(),
-            )
-            asyncio.create_task(resurrect_later(message.from_id))
-            return
-        else:
-            text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
-            kb = await battle_kb(message.from_id)
+        await message.answer(f'🏃 Ты сбежал!\n\n{player_status(turn.player)}', keyboard=floor_keyboard(turn.player))
+        return
 
-    await message.answer(text, keyboard=kb)
+    log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    await send_turn_result(message, turn, log)
 
 
 @bot.on.message(text='Отмена')
