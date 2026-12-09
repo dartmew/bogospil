@@ -15,6 +15,8 @@ from app.adapters.vkbot.keyboards import (
     potions_keyboard,
 )
 
+_rest_tasks: dict[int, asyncio.Task] = {}
+
 
 async def battle_kb(vk_id: int) -> str:
     '''Боевая клавиатура с активными навыками игрока.'''
@@ -216,19 +218,27 @@ async def rest_handler(message: Message) -> None:
         await message.answer('Ты и так полон сил.', keyboard=floor_keyboard(player))
         return
     await message.answer('Ты устраиваешься у костра и закрываешь глаза…', keyboard=rest_keyboard())
-    asyncio.create_task(complete_rest_after(message.from_id, delay))
+    _rest_tasks[message.from_id] = asyncio.create_task(complete_rest_after(message.from_id, delay))
 
 
 @bot.on.message(text='Прервать отдых')
 async def cancel_rest_handler(message: Message) -> None:
+    task = _rest_tasks.pop(message.from_id, None)
+    if task is not None:
+        task.cancel()
     await services.cancel_rest(message.from_id)
     player = await services.get_or_create_player(message.from_id)
     await message.answer('Ты прервал отдых.', keyboard=floor_keyboard(player))
 
 
 async def complete_rest_after(vk_id: int, delay: int) -> None:
-    await asyncio.sleep(delay)
-    player = await services.complete_rest(vk_id)
+    try:
+        await asyncio.sleep(delay)
+        player = await services.complete_rest(vk_id)
+    except asyncio.CancelledError:
+        _rest_tasks.pop(vk_id, None)
+        return
+    _rest_tasks.pop(vk_id, None)
     if player is not None:
         await bot.api.messages.send(
             user_id=vk_id,
@@ -531,17 +541,17 @@ async def remove_trauma_handler(message: Message) -> None:
     await message.answer(f'{result}\n\n{chapel_menu(player, free)}', keyboard=chapel_keyboard())
 
 
-@bot.on.message(text='Нет')
-async def cancel_remove_trauma_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
-        return
-    player = await services.get_or_create_player(message.from_id)
-    free = await services.is_trauma_free_available(message.from_id)
-    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard())
+async def blocked_while_dead(message: Message) -> bool:
+    remaining = await services.death_remaining(message.from_id)
+    if remaining is not None:
+        minutes = (remaining + 59) // 60
+        await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
+        return True
+    # окно смерти истекло: если фоновый таск потерялся (рестарт), воскрешаем лениво
+    revived = await services.resurrect_player(message.from_id)
+    if revived is not None:
+        await message.answer(f'✨ Ты воскрес!\n\n{player_status(revived)}', keyboard=floor_keyboard(revived))
+    return False
 
 
 @bot.on.message()
