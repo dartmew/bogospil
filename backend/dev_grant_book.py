@@ -2,7 +2,7 @@ import asyncio
 
 from sqlalchemy import select
 
-from app.application.services import get_or_create_player
+from app.application.players import get_or_create_player
 from app.infrastructure.db import async_session
 from app.infrastructure.models import Item, InventoryItem
 

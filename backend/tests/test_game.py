@@ -1,4 +1,4 @@
-from app.application import game
+from app.domain import game
 from app.domain.engine import PlayerStats, monster_to_combatant, Combatant
 from app.domain.events import AttackEvent, ChestEvent, LabyrinthEvent, ThiefEvent
 from app.domain.monster import Archetype, Monster

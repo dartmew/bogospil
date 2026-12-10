@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
-from app.application.services import equipment_bonuses, passive_bonuses, can_add_item
+from app.application.combat_stats import equipment_bonuses, passive_bonuses
+from app.application.inventory import can_add_item
 
 
 def _eq(slot_name: str, effects):

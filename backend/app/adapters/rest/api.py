@@ -10,7 +10,9 @@ from app.adapters.rest.schemas import (
     EquipmentOut, EquipmentSetIn, InventoryItemOut, ItemOut, PlayerOut,
     SkillOut, SkillSlotOut,
 )
-from app.application.services import to_combat_stats, add_item_to_inventory, consume_item
+from app.application.combat_stats import to_combat_stats
+from app.application.economy import consume_item
+from app.application.inventory import add_item_to_inventory
 from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
 

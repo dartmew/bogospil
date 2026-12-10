@@ -1,4 +1,4 @@
-from app.application.services import get_player_max_hp
+from app.application.players import get_player_max_hp
 from app.domain.engine import AttackResult, Combatant
 from app.infrastructure.models import Player
 
