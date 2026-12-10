@@ -180,6 +180,16 @@ async def get_player(vk_id: int) -> Player | None:
         return await repo.get_by_vk_id(vk_id)
 
 
+async def get_player_max_hp(vk_id: int) -> int:
+    '''Максимальный HP игрока с учётом пассивного бонуса (для отображения).'''
+    async with async_session() as session:
+        repo = PlayerRepository(session)
+        player = await repo.get_by_vk_id(vk_id)
+        if player is None:
+            return 0
+        return combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+
+
 async def try_start_action(vk_id: int, satiety_cost: int = 0) -> tuple[ActionStatus | None, Player, int]:
     '''Атомарная попытка начать действие. Возвращает (причина | None, player, delay).'''
     async with async_session() as session:

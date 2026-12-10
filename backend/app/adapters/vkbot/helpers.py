@@ -1,15 +1,12 @@
-from app.domain import combat
+from app.application.services import get_player_max_hp
 from app.domain.engine import AttackResult, Combatant
 from app.infrastructure.models import Player
 
 
-def player_status(player: Player, location: str = 'Башня') -> str:
-    max_hp = combat.max_hp(player.endurance, player.trauma_count)
+async def player_status(player: Player) -> str:
+    max_hp = await get_player_max_hp(player.vk_id)
     hp_pct = round(player.hp / max_hp * 100) if max_hp else 0
-    if location == 'Башня':
-        loc_line = f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})'
-    else:
-        loc_line = f'📍 {location}'
+    loc_line = f'📍 Башня · этаж {player.current_floor} (макс. {player.max_floor})'
     text = (
         f'{loc_line}\n'
         f'💀 {player.trophies} · ⭐ {player.reputation} · 🪙 {player.gold}\n'
@@ -20,9 +17,9 @@ def player_status(player: Player, location: str = 'Башня') -> str:
     return text
 
 
-def battle_status(player: Player, monster: Combatant) -> str:
+async def battle_status(player: Player, monster: Combatant) -> str:
     '''Статус боя: HP игрока и монстра.'''
-    player_max_hp = combat.max_hp(player.endurance, player.trauma_count)
+    player_max_hp = await get_player_max_hp(player.vk_id)
     return (
         f'⚔️ Бой против {monster.name}\n'
         f'━━━\n'

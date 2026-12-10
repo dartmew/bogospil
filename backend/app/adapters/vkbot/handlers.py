@@ -30,13 +30,14 @@ async def battle_kb(vk_id: int) -> str:
 async def send_turn_result(message: Message, turn, log: str) -> None:
     '''Отправить исход хода: победа / поражение / продолжение боя.'''
     if turn.victory:
+        status = await player_status(turn.player)
         if turn.monster.is_guardian:
             text = (
                 f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
-                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{status}'
             )
         else:
-            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{player_status(turn.player)}'
+            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{status}'
         if turn.loot_lost:
             text += '\n⚠️ Рюкзак полон — добыча потеряна.'
         await message.answer(text, keyboard=floor_keyboard(turn.player))
@@ -49,7 +50,8 @@ async def send_turn_result(message: Message, turn, log: str) -> None:
         )
         asyncio.create_task(resurrect_later(message.from_id))
     else:
-        text = f'{log}\n\n{battle_status(turn.player, turn.monster)}'
+        status = await battle_status(turn.player, turn.monster)
+        text = f'{log}\n\n{status}'
         await message.answer(text, keyboard=await battle_kb(message.from_id))
 
 
@@ -70,7 +72,8 @@ async def blocked_while_dead(message: Message) -> bool:
     # окно смерти истекло: если фоновый таск потерялся (рестарт), воскрешаем лениво
     revived = await services.resurrect_player(message.from_id)
     if revived is not None:
-        await message.answer(f'✨ Ты воскрес!\n\n{player_status(revived)}', keyboard=floor_keyboard(revived))
+        status = await player_status(revived)
+        await message.answer(f'✨ Ты воскрес!\n\n{status}', keyboard=floor_keyboard(revived))
     return False
 
 
@@ -141,8 +144,9 @@ async def to_adventure_handler(message: Message) -> None:
 @bot.on.message(text='Башня')
 async def portal_handler(message: Message) -> None:
     player = await services.get_or_create_player(message.from_id)
+    status = await player_status(player)
     await message.answer(
-        f'Ты входишь в Башню. За спиной захлопывается дверь.\nЭтаж {player.current_floor}\n\n{player_status(player)}',
+        f'Ты входишь в Башню. За спиной захлопывается дверь.\nЭтаж {player.current_floor}\n\n{status}',
         keyboard=floor_keyboard(player),
     )
 
@@ -180,7 +184,8 @@ async def up_handler(message: Message) -> None:
     await asyncio.sleep(delay)
     moved, player = await services.move_up(message.from_id)
     if moved:
-        text = f'Ты поднялся на этаж {player.current_floor}.\n\n{player_status(player)}'
+        status = await player_status(player)
+        text = f'Ты поднялся на этаж {player.current_floor}.\n\n{status}'
     else:
         text = 'Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.'
     await message.answer(text, keyboard=floor_keyboard(player))
@@ -204,7 +209,8 @@ async def down_handler(message: Message) -> None:
     await asyncio.sleep(delay)
     moved, player = await services.move_down(message.from_id)
     if moved:
-        text = f'Ты спустился на этаж {player.current_floor}.\n\n{player_status(player)}'
+        status = await player_status(player)
+        text = f'Ты спустился на этаж {player.current_floor}.\n\n{status}'
     else:
         text = 'Ниже некуда — это первый этаж.'
     await message.answer(text, keyboard=floor_keyboard(player))
@@ -278,10 +284,11 @@ async def complete_rest_after(vk_id: int, delay: int) -> None:
         return
     _rest_tasks.pop(vk_id, None)
     if player is not None:
+        status = await player_status(player)
         await bot.api.messages.send(
             user_id=vk_id,
             random_id=random.getrandbits(31),
-            message=f'Тебе стало лучше.\n\n{player_status(player)}',
+            message=f'Тебе стало лучше.\n\n{status}',
             keyboard=floor_keyboard(player),
         )
 
@@ -374,7 +381,8 @@ async def confirm_flee_handler(message: Message) -> None:
         return
 
     if turn.fled:
-        await message.answer(f'🏃 Ты сбежал!\n\n{player_status(turn.player)}', keyboard=floor_keyboard(turn.player))
+        status = await player_status(turn.player)
+        await message.answer(f'🏃 Ты сбежал!\n\n{status}', keyboard=floor_keyboard(turn.player))
         return
 
     log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
@@ -389,7 +397,7 @@ async def cancel_flee_handler(message: Message) -> None:
         await message.answer('Бой не начат.', keyboard=floor_keyboard(player))
         return
     player, monster = battle
-    await message.answer(battle_status(player, monster), keyboard=await battle_kb(message.from_id))
+    await message.answer(await battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
 @bot.on.raw_event(GroupEventType.MESSAGE_EVENT, dataclass=MessageEvent)
@@ -402,11 +410,13 @@ async def event_callback_handler(event: MessageEvent) -> None:
         if status == PotionStatus.OK:
             battle = await services.get_battle(vk_id)
             if battle is None:
-                text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{player_status(player)}'
+                ps = await player_status(player)
+                text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{ps}'
                 kb = floor_keyboard(player)
             else:
                 p, m = battle
-                text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{battle_status(p, m)}'
+                bs = await battle_status(p, m)
+                text = f'🧪 Ты выпил зелье. +{healed} ❤️.\n\n{bs}'
                 kb = await battle_kb(vk_id)
         elif status == PotionStatus.ALREADY_USED:
             text = 'Ты уже пил зелье в этот ход.'
@@ -424,7 +434,7 @@ async def event_callback_handler(event: MessageEvent) -> None:
             await event.edit_message('Бой не начат.', keyboard=floor_keyboard(player))
         else:
             p, m = battle
-            await event.edit_message(battle_status(p, m), keyboard=await battle_kb(vk_id))
+            await event.edit_message(await battle_status(p, m), keyboard=await battle_kb(vk_id))
         return
 
     key = payload['key']
@@ -440,39 +450,43 @@ async def event_callback_handler(event: MessageEvent) -> None:
             await bot.api.messages.send(
                 user_id=vk_id,
                 random_id=random.getrandbits(31),
-                message=battle_status(player, monster),
+                message=await battle_status(player, monster),
                 keyboard=await battle_kb(vk_id),
             )
         else:
             success, player, monster = await services.try_sneak(vk_id)
             if success:
+                ps = await player_status(player)
                 await bot.api.messages.send(
                     user_id=vk_id,
                     random_id=random.getrandbits(31),
-                    message=f'Ты бесшумно прокрался мимо.\n\n{player_status(player)}',
+                    message=f'Ты бесшумно прокрался мимо.\n\n{ps}',
                     keyboard=floor_keyboard(player),
                 )
             else:
+                bs = await battle_status(player, monster)
                 await bot.api.messages.send(
                     user_id=vk_id,
                     random_id=random.getrandbits(31),
-                    message=f'{monster.name} заметил тебя!\n\n{battle_status(player, monster)}',
+                    message=f'{monster.name} заметил тебя!\n\n{bs}',
                     keyboard=await battle_kb(vk_id),
                 )
         return
 
     result, player = await services.resolve_and_apply(vk_id, key, option_index)
-    await event.edit_message(f'{result.text}\n\n{player_status(player)}', keyboard=floor_keyboard(player))
+    ps = await player_status(player)
+    await event.edit_message(f'{result.text}\n\n{ps}', keyboard=floor_keyboard(player))
 
 
 async def resurrect_later(vk_id: int, seconds: int = 300) -> None:
     await asyncio.sleep(seconds)
     player = await services.resurrect_player(vk_id)
     if player is not None:
+        status = await player_status(player)
         await bot.api.messages.send(
             user_id=vk_id,
             random_id=random.getrandbits(31),
-            message=f'✨ Ты воскрес!\n\n{player_status(player)}',
+            message=f'✨ Ты воскрес!\n\n{status}',
             keyboard=floor_keyboard(player),
         )
 
