@@ -83,7 +83,7 @@ def start_guardian_battle(floor: int) -> Combatant:
 def try_sneak(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
-    return rng.random() < combat.sneak_chance(player_c.agility, monster.agility)
+    return rng.random() < combat.escape_chance(player_c.agility, monster.agility)
 
 
 def action_delay(satiety: int) -> int:

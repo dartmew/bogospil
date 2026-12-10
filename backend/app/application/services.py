@@ -1,4 +1,3 @@
-import json
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -23,7 +22,9 @@ from app.infrastructure.event_repository import EventRepository
 from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.trauma_repository import TraumaRepository
 from app.infrastructure.guardian_repository import GuardianRepository
-from app.infrastructure.redis import redis_client
+from app.infrastructure.skill_cooldown_repository import SkillCooldownRepository
+from app.infrastructure.battle_potion_repository import BattlePotionRepository
+
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
 
@@ -355,8 +356,8 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
 async def _end_battle(vk_id: int) -> None:
     '''Завершить бой: убрать монстра, сбросить кулдауны навыков и флаг зелья.'''
     await BattleRepository().delete(vk_id)
-    await redis_client.delete(f'skill_cds:{vk_id}')
-    await redis_client.delete(f'battle_potion:{vk_id}')
+    await SkillCooldownRepository().clear(vk_id)
+    await BattlePotionRepository().clear(vk_id)
 
 
 async def _victory(session, vk_id: int, player: Player, monster: Combatant,
@@ -393,16 +394,8 @@ async def _defeat(session, vk_id: int, player: Player, monster: Combatant,
 
 async def do_attack(vk_id: int) -> BattleTurn:
     '''Атаковать — обмен ударами.'''
-    await redis_client.delete(f'battle_potion:{vk_id}')
-
-    raw = await redis_client.get(f'skill_cds:{vk_id}')
-    if raw:
-        cds = json.loads(raw)
-        cds = {k: v - 1 for k, v in cds.items() if v > 1}
-        if cds:
-            await redis_client.set(f'skill_cds:{vk_id}', json.dumps(cds))
-        else:
-            await redis_client.delete(f'skill_cds:{vk_id}')
+    await BattlePotionRepository().clear(vk_id)
+    await SkillCooldownRepository().tick(vk_id)
 
     battle_repo = BattleRepository()
     monster = await battle_repo.get(vk_id)
@@ -645,12 +638,12 @@ async def use_potion(vk_id: int, item_id: int) -> tuple[PotionStatus, Player | N
         if player is None:
             return PotionStatus.NO_PLAYER, None, 0
 
-        if await redis_client.get(f'battle_potion:{vk_id}') is not None:
+        if await BattlePotionRepository().is_used(vk_id):
             return PotionStatus.ALREADY_USED, player, 0
 
         status, healed, _ = await consume_item(session, player, item_id)
         if status == PotionStatus.OK:
-            await redis_client.set(f'battle_potion:{vk_id}', '1')
+            await BattlePotionRepository().mark_used(vk_id)
         return status, player, healed
 
 
@@ -694,8 +687,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
 
         skill = (await session.execute(select(Skill).where(Skill.id == skill_id))).scalar_one()
 
-        raw = await redis_client.get(f'skill_cds:{vk_id}')
-        cds = json.loads(raw) if raw else {}
+        cds = await SkillCooldownRepository().get(vk_id)
         remaining = cds.get(str(skill_id), 0)
         if remaining > 0:
             return BattleTurn(player, monster, AttackResult(False, 0, False), None,
@@ -708,7 +700,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
         cooldown = (skill.effects or {}).get('cooldown', 0)
         if cooldown > 0:
             cds[str(skill_id)] = cooldown
-            await redis_client.set(f'skill_cds:{vk_id}', json.dumps(cds))
+            await SkillCooldownRepository().save(vk_id, cds)
 
         if monster.hp <= 0:
             return await _victory(session, vk_id, player, monster, player_hit, skill_name=skill.name)
