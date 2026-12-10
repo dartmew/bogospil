@@ -8,9 +8,10 @@ from app.infrastructure.models import (
 from app.infrastructure.repositories import PlayerRepository
 from app.adapters.rest.schemas import (
     EquipmentOut, EquipmentSetIn, InventoryItemOut, ItemOut, PlayerOut,
-    SkillOut, SkillSetIn, SkillSlotOut,
+    SkillOut, SkillSlotOut,
 )
-from app.application.services import to_combat_stats, add_item_to_inventory
+from app.application.services import to_combat_stats, add_item_to_inventory, consume_item
+from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
@@ -67,12 +68,18 @@ def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: in
     )
 
 
+async def _get_player_or_404(session, vk_id: int) -> Player:
+    '''Достать игрока или бросить 404.'''
+    player = await PlayerRepository(session).get_by_vk_id(vk_id)
+    if player is None:
+        raise HTTPException(status_code=404, detail='Player not found')
+    return player
+
+
 @router.get('', response_model=PlayerOut)
 async def get_player(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         eq = await to_combat_stats(session, player)
         attack = player.strength * 2 + round(eq.weapon_damage)
@@ -98,9 +105,7 @@ async def _ensure_skill_slots(session, player_id: int) -> None:
 @router.get('/inventory')
 async def get_inventory(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         await _ensure_equipment_slots(session, player.id)
 
@@ -130,9 +135,7 @@ async def get_inventory(vk_id: int = Depends(get_vk_user)):
 @router.get('/skills')
 async def get_skills(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         await _ensure_skill_slots(session, player.id)
 
@@ -157,9 +160,7 @@ async def get_skills(vk_id: int = Depends(get_vk_user)):
 @router.post('/skills/{slot_type}/{slot_index}/insert/{item_id}')
 async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         inv = (await session.execute(
             select(InventoryItem).where(
@@ -199,9 +200,7 @@ async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int 
 @router.post('/skills/{slot_type}/{slot_index}/remove')
 async def remove_book(slot_type: str, slot_index: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         await _ensure_skill_slots(session, player.id)
         slot = (await session.execute(
@@ -234,9 +233,7 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
         raise HTTPException(status_code=400, detail='Unknown slot')
 
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         eq = (await session.execute(
             select(EquipmentSlot).where(
@@ -295,9 +292,7 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
 @router.post('/inventory/{item_id}/sell')
 async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         inv = (await session.execute(
             select(InventoryItem).where(
@@ -323,9 +318,7 @@ async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
 @router.post('/inventory/{item_id}/drop')
 async def drop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         inv = (await session.execute(
             select(InventoryItem).where(
@@ -364,36 +357,10 @@ async def _ensure_equipment_slots(session, player_id: int) -> None:
 @router.post('/inventory/{item_id}/use')
 async def use_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
-
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
+        player = await _get_player_or_404(session, vk_id)
+        status, _, max_hp = await consume_item(session, player, item_id)
+        if status == PotionStatus.NO_ITEM:
             raise HTTPException(status_code=404, detail='Item not in inventory')
-
-        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
-        if item.type != 'consumable':
-            raise HTTPException(status_code=400, detail='Not a consumable')
-
-        effects = item.effects or {}
-        max_hp = combat.max_hp(player.endurance, player.trauma_count)
-
-        if 'heal_percent' in effects:
-            heal = round(max_hp * effects['heal_percent'] / 100)
-            player.hp = min(player.hp + heal, max_hp)
-
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
-
-        await session.commit()
         return {'status': 'ok', 'hp': player.hp, 'max_hp': max_hp}
 
 
@@ -412,9 +379,7 @@ async def shop_catalog():
 @router.post('/shop/buy/{item_id}')
 async def buy_shop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
-        player = await PlayerRepository(session).get_by_vk_id(vk_id)
-        if player is None:
-            raise HTTPException(status_code=404, detail='Player not found')
+        player = await _get_player_or_404(session, vk_id)
 
         item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
         if item is None or item.key not in SHOP_PRICES:

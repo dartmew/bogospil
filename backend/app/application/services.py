@@ -159,14 +159,19 @@ async def _grant_starting_kit(session, player: Player) -> None:
     await session.commit()
 
 
+async def _get_or_create_player(session, vk_id: int) -> Player:
+    '''Достать игрока из сессии или создать (с выдачей стартового набора).'''
+    repo = PlayerRepository(session)
+    player = await repo.get_by_vk_id(vk_id)
+    if player is None:
+        player = await repo.create(vk_id)
+        await _grant_starting_kit(session, player)
+    return player
+
+
 async def get_or_create_player(vk_id: int) -> Player:
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
-            await _grant_starting_kit(session, player)
-        return player
+        return await _get_or_create_player(session, vk_id)
 
 
 async def get_player(vk_id: int) -> Player | None:
@@ -178,10 +183,7 @@ async def get_player(vk_id: int) -> Player | None:
 async def try_start_action(vk_id: int, satiety_cost: int = 0) -> tuple[ActionStatus | None, Player, int]:
     '''Атомарная попытка начать действие. Возвращает (причина | None, player, delay).'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         if await EventRepository().is_pending(vk_id):
             return ActionStatus.EVENT, player, 0
         delay = game.action_delay(player.satiety)
@@ -189,7 +191,7 @@ async def try_start_action(vk_id: int, satiety_cost: int = 0) -> tuple[ActionSta
             return ActionStatus.ACTION, player, 0
         if satiety_cost:
             player.satiety = max(0, player.satiety - satiety_cost)
-            await repo.save(player)
+            await session.commit()
     return None, player, delay
 
 
@@ -220,14 +222,11 @@ async def get_battle(vk_id: int) -> tuple[Player, Combatant] | None:
 async def move_up(vk_id: int) -> tuple[bool, Player]:
     '''Выше — подъём.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         moved = player.current_floor < player.max_floor
         if moved:
             player.current_floor += 1
-            await repo.save(player)
+            await session.commit()
             await GuardianRepository().reset(vk_id)
         return moved, player
 
@@ -235,14 +234,11 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
 async def move_down(vk_id: int) -> tuple[bool, Player]:
     '''Ниже — спуск.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         moved = player.current_floor > 1
         if moved:
             player.current_floor -= 1
-            await repo.save(player)
+            await session.commit()
         return moved, player
 
 
@@ -321,14 +317,11 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
 async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
     player, monster = await _generate_monster(vk_id)
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         player.satiety = max(0, player.satiety - 2)
         stats = await to_combat_stats(session, player)
         success = game.try_sneak(stats, monster)
-        await repo.save(player)
+        await session.commit()
     if not success:
         await BattleRepository().save(vk_id, monster)
     return success, player, monster
@@ -338,17 +331,14 @@ async def resolve_and_apply(vk_id: int, event_key: str, option_index: int) -> tu
     '''Применить исход не-боевого события.'''
     event = EVENTS_BY_KEY[event_key]()
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         stats = await to_combat_stats(session, player)
         result, new_gold, new_hp = game.resolve_event(
             stats, player.gold, event, option_index,
         )
         player.gold = new_gold
         player.hp = new_hp
-        await repo.save(player)
+        await session.commit()
     return result, player
 
 
@@ -408,10 +398,7 @@ async def do_attack(vk_id: int) -> BattleTurn:
     monster = await battle_repo.get(vk_id)
 
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
@@ -429,7 +416,7 @@ async def do_attack(vk_id: int) -> BattleTurn:
         if player.hp <= 0:
             return await _defeat(session, vk_id, player, monster, player_hit, monster_hit)
 
-        await repo.save(player)
+        await session.commit()
         await battle_repo.save(vk_id, monster)
         return BattleTurn(player, monster, player_hit, monster_hit)
 
@@ -440,10 +427,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
     monster = await battle_repo.get(vk_id)
 
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
@@ -453,7 +437,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if game.try_flee(stats, monster):
             await _end_battle(vk_id)
-            await repo.save(player)
+            await session.commit()
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
@@ -462,7 +446,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
         if player.hp <= 0:
             return await _defeat(session, vk_id, player, monster, AttackResult(False, 0, False), monster_hit)
 
-        await repo.save(player)
+        await session.commit()
         await battle_repo.save(vk_id, monster)
         return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit)
 
@@ -474,10 +458,7 @@ async def death_remaining(vk_id: int) -> int | None:
 async def start_rest(vk_id: int) -> tuple[RestStatus, Player, int]:
     '''Начать отдых. Возвращает (статус, player, delay): RestStatus.DEAD | FULL | RESTING.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         remaining = await DeathRepository().remaining(vk_id)
         if remaining is not None:
             return RestStatus.DEAD, player, 0
@@ -524,17 +505,14 @@ async def resurrect_player(vk_id: int) -> Player | None:
 async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
     '''Поесть: −15 золота, полная сытость. Возвращает (статус, player): EatStatus.FULL | NO_GOLD | OK.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         if player.satiety >= 100:
             return EatStatus.FULL, player
         if player.gold < 15:
             return EatStatus.NO_GOLD, player
         player.gold -= 15
         player.satiety = 100
-        await repo.save(player)
+        await session.commit()
         return EatStatus.OK, player
 
 
@@ -546,10 +524,7 @@ async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
     '''Покупка +1 к первичной стате за репутацию. Цена растёт навсегда (счётчик покупок).
     Возвращает (статус, player): BuyStatus.OK | NO_REPUTATION.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         purchases = getattr(player, stat_field + '_purchases')
         price = (purchases + 1) * 50
         if player.reputation < price:
@@ -557,7 +532,7 @@ async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
         player.reputation -= price
         setattr(player, stat_field, getattr(player, stat_field) + 1)
         setattr(player, stat_field + '_purchases', purchases + 1)
-        await repo.save(player)
+        await session.commit()
         return BuyStatus.OK, player
 
 
@@ -586,16 +561,13 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
     '''Снять все травмы: раз в 12 часов бесплатно, иначе за 50 репутации.
     Возвращает (статус, player): TraumaStatus.FREE | PAID | NO_TRAUMA | NO_REPUTATION.'''
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
         if player.trauma_count <= 0:
             return TraumaStatus.NO_TRAUMA, player
         if await TraumaRepository().is_free_available(vk_id):
             player.trauma_count = 0
             player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
-            await repo.save(player)
+            await session.commit()
             await TraumaRepository().mark_free_used(vk_id)
             return TraumaStatus.FREE, player
         if player.reputation < 50:
@@ -603,7 +575,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
         player.reputation -= 50
         player.trauma_count = 0
         player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
-        await repo.save(player)
+        await session.commit()
         return TraumaStatus.PAID, player
 
 
@@ -624,46 +596,52 @@ async def get_potions(vk_id: int) -> list[dict]:
         ]
 
 
+async def consume_item(session, player: Player, item_id: int) -> tuple[PotionStatus, int, int]:
+    '''Использовать расходник из инвентаря. Возвращает (статус, вылечено, max_hp).'''
+    item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+    if item is None or item.type != 'consumable':
+        return PotionStatus.NO_ITEM, 0, 0
+
+    inv = (await session.execute(
+        select(InventoryItem).where(
+            InventoryItem.player_id == player.id,
+            InventoryItem.item_id == item_id,
+        )
+    )).scalars().first()
+    if inv is None:
+        return PotionStatus.NO_ITEM, 0, 0
+
+    effects = item.effects or {}
+    max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+    healed = 0
+    if 'heal_percent' in effects:
+        heal = round(max_hp * effects['heal_percent'] / 100)
+        healed = max(0, min(heal, max_hp - player.hp))
+        player.hp = min(player.hp + heal, max_hp)
+
+    if inv.quantity <= 1:
+        await session.delete(inv)
+    else:
+        inv.quantity -= 1
+
+    await session.commit()
+    return PotionStatus.OK, healed, max_hp
+
+
 async def use_potion(vk_id: int, item_id: int) -> tuple[PotionStatus, Player | None, int]:
-    '''Использовать зелье по item_id. Возвращает (статус, игрок, вылечено).'''
+    '''Использовать зелье по item_id (бот, лимит «одно за ход»). Возвращает (статус, игрок, вылечено).'''
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
             return PotionStatus.NO_PLAYER, None, 0
 
-        used = await redis_client.get(f'battle_potion:{vk_id}')
-        if used is not None:
+        if await redis_client.get(f'battle_potion:{vk_id}') is not None:
             return PotionStatus.ALREADY_USED, player, 0
 
-        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
-        if item is None or item.type != 'consumable':
-            return PotionStatus.NO_ITEM, player, 0
-
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
-            return PotionStatus.NO_ITEM, player, 0
-
-        effects = item.effects or {}
-        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
-        healed = 0
-        if 'heal_percent' in effects:
-            heal = round(max_hp * effects['heal_percent'] / 100)
-            healed = max(0, min(heal, max_hp - player.hp))
-            player.hp = min(player.hp + heal, max_hp)
-
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
-
-        await session.commit()
-        await redis_client.set(f'battle_potion:{vk_id}', '1')
-        return PotionStatus.OK, player, healed
+        status, healed, _ = await consume_item(session, player, item_id)
+        if status == PotionStatus.OK:
+            await redis_client.set(f'battle_potion:{vk_id}', '1')
+        return status, player, healed
 
 
 async def get_active_skills(vk_id: int) -> list[dict]:
@@ -689,10 +667,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
     monster = await battle_repo.get(vk_id)
 
     async with async_session() as session:
-        repo = PlayerRepository(session)
-        player = await repo.get_by_vk_id(vk_id)
-        if player is None:
-            player = await repo.create(vk_id)
+        player = await _get_or_create_player(session, vk_id)
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
@@ -734,6 +709,6 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
         if player.hp <= 0:
             return await _defeat(session, vk_id, player, monster, player_hit, monster_hit, skill_name=skill.name)
 
-        await repo.save(player)
+        await session.commit()
         await battle_repo.save(vk_id, monster)
         return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name)

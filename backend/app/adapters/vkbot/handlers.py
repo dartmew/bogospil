@@ -89,6 +89,15 @@ async def blocked_while_busy(message: Message) -> bool:
     return False
 
 
+async def blocked(message: Message) -> bool:
+    '''Все блокировки разом: мёртв / в бою / занят.'''
+    return (
+        await blocked_while_dead(message)
+        or await blocked_while_battling(message)
+        or await blocked_while_busy(message)
+    )
+
+
 async def start_delayed_action(message: Message, satiety_cost: int = 0):
     '''Начать действие с задержкой. Возвращает (player, delay) или None, если заблокировано.'''
     reason, player, delay = await services.try_start_action(message.from_id, satiety_cost=satiety_cost)
@@ -279,22 +288,14 @@ async def complete_rest_after(vk_id: int, delay: int) -> None:
 
 @bot.on.message(text='Таверна')
 async def tavern_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     await message.answer('Ты в таверне. Хлеб: полная сытость за 15 золота.', keyboard=tavern_keyboard())
 
 
 @bot.on.message(text='Поесть')
 async def eat_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     status, player = await services.eat_food(message.from_id)
     if status == EatStatus.FULL:
@@ -487,11 +488,7 @@ STAT_NAMES = {'strength': 'Сила', 'agility': 'Ловкость', 'endurance'
 
 @bot.on.message(text='Гильдия')
 async def guild_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     player = await services.get_or_create_player(message.from_id)
     await message.answer(
@@ -506,11 +503,7 @@ async def guild_handler(message: Message) -> None:
 
 @bot.on.message(text=['Зелье силы', 'Зелье ловкости', 'Зелье выносливости'])
 async def buy_stat_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     stat_field = STAT_FIELDS[message.text]
     status, player = await services.buy_stat(message.from_id, stat_field)
@@ -523,11 +516,7 @@ async def buy_stat_handler(message: Message) -> None:
 
 @bot.on.message(text='Часовня')
 async def chapel_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     player = await services.get_or_create_player(message.from_id)
     free = await services.is_trauma_free_available(message.from_id)
@@ -536,11 +525,7 @@ async def chapel_handler(message: Message) -> None:
 
 @bot.on.message(text='Снять травмы')
 async def confirm_remove_trauma_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     player = await services.get_or_create_player(message.from_id)
     if player.trauma_count <= 0:
@@ -551,11 +536,7 @@ async def confirm_remove_trauma_handler(message: Message) -> None:
 
 @bot.on.message(text='Да')
 async def remove_trauma_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     status, player = await services.remove_trauma(message.from_id)
     if status == TraumaStatus.NO_TRAUMA:
@@ -572,11 +553,7 @@ async def remove_trauma_handler(message: Message) -> None:
 
 @bot.on.message(text='Нет')
 async def cancel_remove_trauma_handler(message: Message) -> None:
-    if await blocked_while_dead(message):
-        return
-    if await blocked_while_battling(message):
-        return
-    if await blocked_while_busy(message):
+    if await blocked(message):
         return
     player = await services.get_or_create_player(message.from_id)
     free = await services.is_trauma_free_available(message.from_id)
