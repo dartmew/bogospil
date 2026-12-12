@@ -2,6 +2,7 @@ import asyncio
 
 from app.domain.engine import Combatant
 from app.infrastructure.battle_repository import BattleRepository
+from app.infrastructure.redis import redis_client
 
 
 def make_monster() -> Combatant:
@@ -19,5 +20,6 @@ def test_save_and_get():
         assert monster.hp == 40
         await repo.delete(999)
         assert await repo.get(999) is None
+        await redis_client.connection_pool.disconnect()  # сбросить пул перед закрытием цикла
 
     asyncio.run(run())
