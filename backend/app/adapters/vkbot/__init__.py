@@ -1,0 +1,1 @@
+from app.adapters.vkbot.handlers import common, onboarding, movement, battle, city  # noqa: F401
