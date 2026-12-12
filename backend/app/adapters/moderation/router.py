@@ -1,16 +1,20 @@
 import json
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select, text
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select, text
 
 from app.adapters.moderation.auth import require_moderator
 from app.application.combat_stats import to_combat_stats
+from app.application.inventory import add_item_to_inventory
 from app.domain import combat
 from app.infrastructure.db import async_session
 from app.infrastructure.models import (
     Archetype, EquipmentSlot, InventoryItem, Item, Player, Skill, SkillSlot,
 )
 from app.infrastructure.redis import redis_client
+from app.infrastructure.repositories import PlayerRepository
 
 router = APIRouter(dependencies=[Depends(require_moderator)])
 
@@ -185,3 +189,77 @@ async def content():
             for ar in archetypes
         ],
     }
+
+
+# --- write actions (dev-утилиты) ---
+
+class GrantItemIn(BaseModel):
+    item_key: str
+    quantity: int = 1
+
+
+class GrantGoldIn(BaseModel):
+    amount: int
+
+
+async def _audit(action: str, vk_id: int, details: dict) -> None:
+    '''Журнал действий модератора (Redis-список, последние 200 записей).'''
+    entry = {
+        'ts': datetime.now(timezone.utc).isoformat(),
+        'action': action,
+        'vk_id': vk_id,
+        'details': details,
+    }
+    await redis_client.lpush('moderation:audit', json.dumps(entry))
+    await redis_client.ltrim('moderation:audit', 0, 199)
+
+
+@router.get('/audit')
+async def audit(limit: int = Query(50, ge=1, le=200)):
+    raw = await redis_client.lrange('moderation:audit', 0, limit - 1)
+    return {'audit': [json.loads(x) for x in raw]}
+
+
+@router.post('/players/{vk_id}/reset')
+async def reset_player(vk_id: int):
+    '''Полный сброс игрока: удалить из БД и почистить Redis.'''
+    async with async_session() as session:
+        result = await session.execute(delete(Player).where(Player.vk_id == vk_id))
+        await session.commit()
+        deleted = result.rowcount > 0
+    for key in ('battle', 'busy', 'event', 'death', 'trauma_free', 'guardian_pity', 'skill_cds', 'battle_potion'):
+        await redis_client.delete(f'{key}:{vk_id}')
+    await _audit('reset', vk_id, {'deleted': deleted})
+    return {'status': 'ok', 'deleted': deleted}
+
+
+@router.post('/players/{vk_id}/grant-item')
+async def grant_item(vk_id: int, body: GrantItemIn):
+    '''Выдать предмет по key (с учётом стакаемости и лимита инвентаря).'''
+    async with async_session() as session:
+        item = (await session.execute(select(Item).where(Item.key == body.item_key))).scalar_one_or_none()
+        if item is None:
+            raise HTTPException(status_code=404, detail='Item not found')
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+        for _ in range(body.quantity):
+            if not await add_item_to_inventory(session, player.id, item):
+                raise HTTPException(status_code=400, detail='Inventory full')
+        await session.commit()
+    await _audit('grant_item', vk_id, {'item': body.item_key, 'quantity': body.quantity})
+    return {'status': 'ok', 'item': body.item_key, 'quantity': body.quantity}
+
+
+@router.post('/players/{vk_id}/grant-gold')
+async def grant_gold(vk_id: int, body: GrantGoldIn):
+    '''Выдать золото.'''
+    async with async_session() as session:
+        player = await PlayerRepository(session).get_by_vk_id(vk_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail='Player not found')
+        player.gold += body.amount
+        await session.commit()
+        gold = player.gold
+    await _audit('grant_gold', vk_id, {'amount': body.amount})
+    return {'status': 'ok', 'gold': gold}

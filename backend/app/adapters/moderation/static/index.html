@@ -50,6 +50,7 @@
   <button data-tab="battles" onclick="showTab('battles')">Бои</button>
   <button data-tab="economy" onclick="showTab('economy')">Экономика</button>
   <button data-tab="content" onclick="showTab('content')">Контент</button>
+  <button data-tab="audit" onclick="showTab('audit')">Аудит</button>
 </nav>
 
 <main>
@@ -96,6 +97,13 @@
     <div class="card"><h3>Навыки</h3><div id="content-skills"></div></div>
     <div class="card"><h3>Архетипы</h3><div id="content-archetypes"></div></div>
   </section>
+
+  <section id="tab-audit" class="hidden">
+    <div class="card">
+      <h3>Журнал действий модератора</h3>
+      <div id="audit-list"></div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -104,6 +112,17 @@ document.getElementById('token').value = TOKEN;
 
 async function api(path) {
   const r = await fetch('/api' + path, { headers: { Authorization: 'Bearer ' + TOKEN } });
+  if (r.status === 401) { setConn('нет доступа (токен)', false); throw new Error('401'); }
+  if (!r.ok) throw new Error(r.status + ' ' + (await r.text()));
+  return r.json();
+}
+
+async function post(path, body) {
+  const r = await fetch('/api' + path, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
   if (r.status === 401) { setConn('нет доступа (токен)', false); throw new Error('401'); }
   if (!r.ok) throw new Error(r.status + ' ' + (await r.text()));
   return r.json();
@@ -130,6 +149,7 @@ function showTab(tab) {
   if (tab === 'battles') loadBattles();
   if (tab === 'economy') loadEconomy();
   if (tab === 'content') loadContent();
+  if (tab === 'audit') loadAudit();
 }
 
 function kvBlock(data, labels) {
@@ -178,7 +198,14 @@ async function loadPlayerDetail(vkId) {
       { max_floor: 'Макс. этаж', current_floor: 'Текущий этаж', hp: 'HP', satiety: 'Сытость', gold: 'Золото', reputation: 'Репутация', trophies: 'Трофеи', trauma_count: 'Травмы', weapon_damage: 'Урон оружия', armor: 'Броня', penetration: 'Пробивание', hp_bonus: 'Бонус HP' }) +
     '<p><span class="muted">Инвентарь:</span> ' + inv + '</p>' +
     '<p><span class="muted">Экипировка:</span> ' + eq + '</p>' +
-    '<p><span class="muted">Навыки:</span> ' + sk + '</p></div>';
+    '<p><span class="muted">Навыки:</span> ' + sk + '</p>' +
+    '<div class="row" style="margin-top:12px">' +
+    '<input id="grant-item-key" placeholder="item_key (напр. potion_hp)" style="flex:1;min-width:160px">' +
+    '<button onclick="grantItem(' + p.vk_id + ')">Выдать предмет</button>' +
+    '<input id="grant-gold-amount" type="number" placeholder="золото" style="width:90px">' +
+    '<button onclick="grantGold(' + p.vk_id + ')">Выдать золото</button>' +
+    '<button onclick="resetPlayer(' + p.vk_id + ')" style="background:#ef4444">Сбросить</button>' +
+    '</div></div>';
 }
 
 async function loadBattles() {
@@ -213,6 +240,40 @@ async function loadContent() {
   document.getElementById('content-archetypes').innerHTML =
     '<table><thead><tr><th>id</th><th>key</th><th>name</th></tr></thead><tbody>' +
     c.archetypes.map(a => '<tr><td>' + a.id + '</td><td>' + a.key + '</td><td>' + a.name + '</td></tr>').join('') + '</tbody></table>';
+}
+
+async function resetPlayer(vkId) {
+  if (!confirm('Сбросить игрока ' + vkId + '? Он будет удалён полностью.')) return;
+  const r = await post('/players/' + vkId + '/reset');
+  alert(r.deleted ? 'Игрок удалён.' : 'Игрока не было в базе.');
+  document.getElementById('player-detail').innerHTML = '';
+  loadPlayers();
+}
+
+async function grantGold(vkId) {
+  const amount = parseInt(document.getElementById('grant-gold-amount').value, 10);
+  if (!amount) return;
+  const r = await post('/players/' + vkId + '/grant-gold', { amount });
+  alert('Выдано. Баланс: ' + r.gold);
+  loadPlayerDetail(vkId);
+}
+
+async function grantItem(vkId) {
+  const key = document.getElementById('grant-item-key').value.trim();
+  if (!key) return;
+  const r = await post('/players/' + vkId + '/grant-item', { item_key: key, quantity: 1 });
+  alert('Выдан предмет: ' + r.item);
+  loadPlayerDetail(vkId);
+}
+
+async function loadAudit() {
+  const d = await api('/audit');
+  const rows = d.audit.map(a =>
+    '<tr><td>' + a.ts + '</td><td>' + a.action + '</td><td>' + a.vk_id + '</td><td>' + JSON.stringify(a.details) + '</td></tr>'
+  ).join('');
+  document.getElementById('audit-list').innerHTML =
+    rows ? '<table><thead><tr><th>время</th><th>действие</th><th>vk_id</th><th>детали</th></tr></thead><tbody>' + rows + '</tbody></table>'
+         : '<p class="muted">Журнал пуст</p>';
 }
 
 // автоподключение, если токен уже сохранён
