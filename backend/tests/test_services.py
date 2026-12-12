@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.application.combat_stats import equipment_bonuses, passive_bonuses
+from app.application.combat_stats import equipment_bonuses, passive_bonuses, to_domain_archetype
 from app.application.inventory import can_add_item
 
 
@@ -71,3 +71,35 @@ def test_can_add_item():
     assert can_add_item(True, False, 10) is False   # стакается, но предмета ещё нет → нужна ячейка
     assert can_add_item(False, False, 10) is False  # нестакается + полон
     assert can_add_item(False, False, 9) is True    # есть место
+
+
+def test_equipment_bonuses_ignores_unknown_slot():
+    rows = [
+        _eq('boots', {'armor': 10}),   # неизвестный слот — игнорируется
+        _eq('weapon', {'damage': 4}),
+    ]
+    b = equipment_bonuses(rows)
+    assert b['armor'] == 0
+    assert b['weapon_damage'] == 4
+
+
+def test_passive_bonuses_ignores_unknown_keys():
+    b = passive_bonuses([
+        {'strength_bonus': 2},
+        {'unknown_bonus': 99},   # нет в PASSIVE_STAT_KEYS — игнорируется
+    ])
+    assert b['strength'] == 2
+    assert b['agility'] == 0
+
+
+def test_to_domain_archetype_maps_fields():
+    orm = SimpleNamespace(key='brute', name='Громила', hp_mod=1.5, damage_mod=1.3,
+                          armor_mod=1.5, agility_mod=0.6, accuracy_mod=1.0)
+    a = to_domain_archetype(orm)
+    assert a.key == 'brute'
+    assert a.name == 'Громила'
+    assert a.hp_mod == 1.5
+    assert a.damage_mod == 1.3
+    assert a.armor_mod == 1.5
+    assert a.agility_mod == 0.6
+    assert a.accuracy_mod == 1.0

@@ -138,3 +138,57 @@ def test_should_spawn_guardian_pity_guaranteed():
 def test_should_spawn_guardian_natural_chance():
     assert game.should_spawn_guardian(0, True, FakeRng(0.05)) is True    # 0.05 < 0.10
     assert game.should_spawn_guardian(0, True, FakeRng(0.50)) is False   # 0.50 >= 0.10
+
+
+class RecordingRng:
+    '''random возвращает заданное значение; choices запоминает переданный пул.'''
+    def __init__(self, roll_value):
+        self.roll_value = roll_value
+        self.population = None
+
+    def random(self):
+        return self.roll_value
+
+    def choices(self, population, weights=None, k=1):
+        self.population = population
+        return [population[0]]
+
+
+def test_action_delay():
+    assert game.action_delay(100) == 2
+    assert game.action_delay(60) == 2
+    assert game.action_delay(59) == 5
+    assert game.action_delay(30) == 5
+    assert game.action_delay(29) == 25
+    assert game.action_delay(1) == 25
+    assert game.action_delay(0) == 90
+
+
+def test_roll_loot_no_drop():
+    assert game.roll_loot('brute', 1, rng=FakeRng(0.9)) is None   # 0.9 >= 0.4
+
+
+def test_roll_loot_returns_item():
+    key = game.roll_loot('brute', 2, rng=FakeRng(0.0, chosen='sword_t1'))
+    assert key == 'sword_t1'
+
+
+def test_roll_loot_guardian_always_drops():
+    key = game.roll_loot('guardian', 2, guardian=True, rng=FakeRng(0.99, chosen='potion_hp'))
+    assert key == 'potion_hp'
+
+
+def test_roll_loot_filters_tier2_on_floor1():
+    rng = RecordingRng(0.0)
+    game.roll_loot('brute', 1, rng=rng)
+    assert 'sword_t2' not in rng.population
+    assert 'body_t2' not in rng.population
+    assert 'sword_t1' in rng.population
+
+
+def test_roll_loot_unknown_archetype():
+    assert game.roll_loot('unknown', 1, rng=FakeRng(0.0)) is None
+
+
+def test_should_spawn_guardian_below_pity():
+    assert game.should_spawn_guardian(14, True, FakeRng(0.5)) is False
