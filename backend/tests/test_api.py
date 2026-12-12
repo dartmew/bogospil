@@ -1,0 +1,270 @@
+import asyncio
+
+import httpx
+from sqlalchemy import select
+
+from app.application.players import get_or_create_player
+from app.infrastructure.battle_potion_repository import BattlePotionRepository
+from app.infrastructure.battle_repository import BattleRepository
+from app.infrastructure.db import async_session, engine
+from app.infrastructure.guardian_repository import GuardianRepository
+from app.infrastructure.models import Item, Player
+from app.infrastructure.redis import redis_client
+from app.infrastructure.skill_cooldown_repository import SkillCooldownRepository
+from app.main import app
+
+TEST_VK_ID = 900000002
+
+
+async def _cleanup_db() -> None:
+    '''Удалить тестового игрока (каскадом инвентарь/слоты) и Redis-ключи.'''
+    async with async_session() as session:
+        player = (await session.execute(
+            select(Player).where(Player.vk_id == TEST_VK_ID)
+        )).scalar_one_or_none()
+        if player is not None:
+            await session.delete(player)
+            await session.commit()
+    await BattleRepository().delete(TEST_VK_ID)
+    await GuardianRepository().reset(TEST_VK_ID)
+    await SkillCooldownRepository().clear(TEST_VK_ID)
+    await BattlePotionRepository().clear(TEST_VK_ID)
+
+
+async def _dispose_pools() -> None:
+    '''Сбросить пулы соединений (привязаны к текущему циклу событий).'''
+    await engine.dispose()
+    await redis_client.connection_pool.disconnect()
+
+
+def run_test(scenario) -> None:
+    '''Запустить async-сценарий в одном цикле с очисткой до/после.'''
+    async def wrapper():
+        await _cleanup_db()
+        try:
+            await scenario()
+        finally:
+            await _cleanup_db()
+            await _dispose_pools()
+
+    asyncio.run(wrapper())
+
+
+async def _item_id(key: str) -> int | None:
+    async with async_session() as session:
+        item = (await session.execute(select(Item).where(Item.key == key))).scalar_one_or_none()
+        return item.id if item else None
+
+
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test')
+
+
+def test_health(db_ready):
+    async def scenario():
+        async with _client() as c:
+            r = await c.get('/health')
+            assert r.status_code == 200
+            assert r.json() == {'status': 'ok'}
+    run_test(scenario)
+
+
+def test_get_player_requires_vk_id(db_ready):
+    async def scenario():
+        async with _client() as c:
+            r = await c.get('/players')
+            assert r.status_code == 401
+    run_test(scenario)
+
+
+def test_get_player_404(db_ready):
+    async def scenario():
+        async with _client() as c:
+            r = await c.get('/players', params={'vk_user_id': 999999999})
+            assert r.status_code == 404
+    run_test(scenario)
+
+
+def test_get_player_ok(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            body = r.json()
+            assert body['vk_id'] == TEST_VK_ID
+            assert body['strength'] == 5
+            assert body['hp'] > 0
+    run_test(scenario)
+
+
+def test_inventory_ok(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            body = r.json()
+            keys = [i['item']['key'] for i in body['inventory']]
+            assert 'potion_hp' in keys
+            assert 'sword_t1' in keys
+            assert 'book_power_strike' in keys
+            assert len(body['equipment']) == 9   # 9 слотов экипировки
+    run_test(scenario)
+
+
+def test_equip_and_unequip(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        sword_id = await _item_id('sword_t1')
+        async with _client() as c:
+            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': sword_id})
+            assert r.status_code == 200
+            r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+            assert r.json()['attack'] == 15      # 5*2 + урон меча 5
+            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': None})
+            assert r.status_code == 200
+    run_test(scenario)
+
+
+def test_equip_wrong_type_400(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        potion_id = await _item_id('potion_hp')
+        async with _client() as c:
+            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': potion_id})
+            assert r.status_code == 400
+    run_test(scenario)
+
+
+def test_sell_item(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        gold_before = player.gold
+        sword_id = await _item_id('sword_t1')
+        async with _client() as c:
+            r = await c.post(f'/players/inventory/{sword_id}/sell', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            body = r.json()
+            assert body['price'] > 0
+            assert body['gold'] == gold_before + body['price']
+    run_test(scenario)
+
+
+def test_drop_item_404(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.post('/players/inventory/999999/drop', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 404
+    run_test(scenario)
+
+
+def test_use_potion(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        potion_id = await _item_id('potion_hp')
+        async with _client() as c:
+            before = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
+            qty_before = next(i['quantity'] for i in before.json()['inventory']
+                              if i['item']['key'] == 'potion_hp')
+            r = await c.post(f'/players/inventory/{potion_id}/use', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            after = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
+            qty_after = next(i['quantity'] for i in after.json()['inventory']
+                             if i['item']['key'] == 'potion_hp')
+            assert qty_after == qty_before - 1
+    run_test(scenario)
+
+
+def test_shop_buy_not_enough_gold_400(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)   # gold = 0
+        potion_id = await _item_id('potion_hp')
+        async with _client() as c:
+            r = await c.post(f'/players/shop/buy/{potion_id}', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 400
+    run_test(scenario)
+
+
+def test_shop_buy_success(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            player = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            player.gold = 100
+            await session.commit()
+        potion_id = await _item_id('potion_hp')
+        async with _client() as c:
+            r = await c.post(f'/players/shop/buy/{potion_id}', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            assert r.json()['gold'] == 85        # 100 − 15
+    run_test(scenario)
+
+
+def test_skills_insert_and_remove(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        book_id = await _item_id('book_power_strike')
+        async with _client() as c:
+            r = await c.post(f'/players/skills/active/0/insert/{book_id}',
+                             params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            r = await c.get('/players/skills', params={'vk_user_id': TEST_VK_ID})
+            active0 = next(s for s in r.json()['slots']
+                           if s['slot_type'] == 'active' and s['slot_index'] == 0)
+            assert active0['skill'] is not None
+            r = await c.post('/players/skills/active/0/remove', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+    run_test(scenario)
+
+
+def test_concurrent_requests(db_ready):
+    '''30 одновременных GET /players — сервер обслуживает всех без падений.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            async def hit(_):
+                r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+                return r.status_code
+
+            codes = await asyncio.gather(*[hit(i) for i in range(30)])
+            assert codes == [200] * 30
+    run_test(scenario)
+
+
+def test_concurrent_mixed_load(db_ready):
+    '''Параллельная смешанная нагрузка: профиль + инвентарь + навыки + каталог.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            async def read_profile(_):
+                r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+                return r.status_code
+
+            async def read_inventory(_):
+                r = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
+                return r.status_code
+
+            async def read_skills(_):
+                r = await c.get('/players/skills', params={'vk_user_id': TEST_VK_ID})
+                return r.status_code
+
+            async def read_catalog(_):
+                r = await c.get('/players/skills/catalog')
+                return r.status_code
+
+            tasks = []
+            for i in range(10):
+                tasks.append(read_profile(i))
+                tasks.append(read_inventory(i))
+                tasks.append(read_skills(i))
+                tasks.append(read_catalog(i))
+            codes = await asyncio.gather(*tasks)
+            assert all(code == 200 for code in codes)
+    run_test(scenario)
