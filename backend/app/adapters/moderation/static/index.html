@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Богошпиль — панель модератора</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --err:#ef4444; --border:#334155; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:12px 16px; background:var(--card); display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--border); }
+  h1 { font-size:18px; margin:0; white-space:nowrap; }
+  input, button { padding:7px 12px; border-radius:6px; border:1px solid var(--border); background:#0f172a; color:var(--text); font-size:14px; }
+  button { cursor:pointer; background:var(--accent); color:#0f172a; font-weight:600; border:none; }
+  button:hover { opacity:.9; }
+  nav { padding:8px 16px; display:flex; gap:8px; flex-wrap:wrap; }
+  nav button { background:var(--card); color:var(--text); }
+  nav button.active { background:var(--accent); color:#0f172a; }
+  main { padding:16px; }
+  .card { background:var(--card); border-radius:8px; padding:14px; margin-bottom:14px; }
+  .card h3 { margin:0 0 10px; font-size:15px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  tr.clickable { cursor:pointer; }
+  tr.clickable:hover { background:#0f172a; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:10px; }
+  .kv div { background:#0f172a; border-radius:6px; padding:10px; }
+  .kv .label { color:var(--muted); font-size:12px; }
+  .kv .value { font-size:20px; font-weight:600; }
+  .ok { color:var(--ok); } .err { color:var(--err); } .muted { color:var(--muted); font-size:13px; }
+  .hidden { display:none; }
+  .row { display:flex; gap:10px; margin-bottom:12px; align-items:center; flex-wrap:wrap; }
+  .row input { flex:1; min-width:180px; }
+  pre { background:#0f172a; padding:10px; border-radius:6px; overflow:auto; max-height:360px; font-size:12px; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px; background:#334155; color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ Богошпиль — панель модератора</h1>
+  <input id="token" type="password" placeholder="MODERATOR_TOKEN" style="flex:1;min-width:220px">
+  <button onclick="connect()">Подключиться</button>
+  <span id="conn-status" class="muted"></span>
+</header>
+
+<nav>
+  <button data-tab="dash" class="active" onclick="showTab('dash')">Дашборд</button>
+  <button data-tab="players" onclick="showTab('players')">Игроки</button>
+  <button data-tab="battles" onclick="showTab('battles')">Бои</button>
+  <button data-tab="economy" onclick="showTab('economy')">Экономика</button>
+  <button data-tab="content" onclick="showTab('content')">Контент</button>
+</nav>
+
+<main>
+  <section id="tab-dash">
+    <div class="card">
+      <h3>Здоровье сервисов</h3>
+      <div id="status" class="kv"></div>
+    </div>
+    <div class="card">
+      <h3>Метрики</h3>
+      <div id="metrics" class="kv"></div>
+    </div>
+  </section>
+
+  <section id="tab-players" class="hidden">
+    <div class="card">
+      <div class="row">
+        <input id="player-search" type="text" placeholder="vk_id игрока (пусто = все)">
+        <button onclick="loadPlayers()">Найти</button>
+      </div>
+      <div id="players-list"></div>
+    </div>
+    <div id="player-detail"></div>
+  </section>
+
+  <section id="tab-battles" class="hidden">
+    <div class="card">
+      <h3>Активные бои</h3>
+      <div id="battles"></div>
+    </div>
+  </section>
+
+  <section id="tab-economy" class="hidden">
+    <div class="card">
+      <h3>Валюты в обращении</h3>
+      <div id="economy-totals" class="kv"></div>
+    </div>
+    <div class="card"><h3>Топ по этажу</h3><div id="top-floor"></div></div>
+    <div class="card"><h3>Топ по репутации</h3><div id="top-rep"></div></div>
+  </section>
+
+  <section id="tab-content" class="hidden">
+    <div class="card"><h3>Предметы</h3><div id="content-items"></div></div>
+    <div class="card"><h3>Навыки</h3><div id="content-skills"></div></div>
+    <div class="card"><h3>Архетипы</h3><div id="content-archetypes"></div></div>
+  </section>
+</main>
+
+<script>
+let TOKEN = localStorage.getItem('moderator_token') || '';
+document.getElementById('token').value = TOKEN;
+
+async function api(path) {
+  const r = await fetch('/api' + path, { headers: { Authorization: 'Bearer ' + TOKEN } });
+  if (r.status === 401) { setConn('нет доступа (токен)', false); throw new Error('401'); }
+  if (!r.ok) throw new Error(r.status + ' ' + (await r.text()));
+  return r.json();
+}
+
+function setConn(msg, ok) {
+  const el = document.getElementById('conn-status');
+  el.textContent = msg;
+  el.className = ok ? 'ok' : 'err';
+}
+
+function connect() {
+  TOKEN = document.getElementById('token').value.trim();
+  localStorage.setItem('moderator_token', TOKEN);
+  loadDash().then(() => setConn('подключено ✓', true)).catch(() => setConn('ошибка подключения', false));
+}
+
+function showTab(tab) {
+  document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + tab).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  if (tab === 'dash') loadDash();
+  if (tab === 'players') loadPlayers();
+  if (tab === 'battles') loadBattles();
+  if (tab === 'economy') loadEconomy();
+  if (tab === 'content') loadContent();
+}
+
+function kvBlock(data, labels) {
+  return '<div class="kv">' + Object.entries(data)
+    .map(([k, v]) => '<div><div class="label">' + (labels[k] || k) + '</div><div class="value">' + v + '</div></div>')
+    .join('') + '</div>';
+}
+
+async function loadDash() {
+  const st = await api('/status');
+  document.getElementById('status').innerHTML = kvBlock(
+    { database: st.database, redis: st.redis },
+    { database: 'PostgreSQL', redis: 'Redis' }
+  );
+  const m = await api('/metrics');
+  document.getElementById('metrics').innerHTML = kvBlock(
+    { players: m.players, active_battles: m.active_battles, gold_in_circulation: m.gold_in_circulation, reputation_in_circulation: m.reputation_in_circulation, trophies_in_circulation: m.trophies_in_circulation },
+    { players: 'Игроков', active_battles: 'Активных боёв', gold_in_circulation: 'Золота', reputation_in_circulation: 'Репутации', trophies_in_circulation: 'Трофеев' }
+  );
+}
+
+async function loadPlayers() {
+  const search = document.getElementById('player-search').value.trim();
+  const q = search ? '?search=' + encodeURIComponent(search) : '?limit=100';
+  const data = await api('/players' + q);
+  const rows = data.players.map(p =>
+    '<tr class="clickable" onclick="loadPlayerDetail(' + p.vk_id + ')">' +
+    '<td>' + p.vk_id + '</td><td>' + p.current_floor + '/' + p.max_floor + '</td>' +
+    '<td>' + p.hp + '</td><td>' + p.satiety + '</td>' +
+    '<td>' + p.gold + '</td><td>' + p.reputation + '</td><td>' + p.trophies + '</td>' +
+    '<td>' + p.trauma_count + '</td></tr>'
+  ).join('');
+  document.getElementById('players-list').innerHTML =
+    '<table><thead><tr><th>vk_id</th><th>этаж</th><th>HP</th><th>сытость</th><th>золото</th><th>репутация</th><th>трофеи</th><th>травмы</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+async function loadPlayerDetail(vkId) {
+  const d = await api('/players/' + vkId);
+  const p = d.player, pr = d.profile, st = d.stats;
+  const inv = d.inventory.map(i => i.name + ' ×' + i.quantity).join(', ') || '—';
+  const eq = d.equipment.map(e => e.slot + ': ' + (e.item ? e.item.name : '—')).join(', ');
+  const sk = d.skills.map(s => s.slot_type + '[' + s.slot_index + ']: ' + (s.skill || '—')).join(', ');
+  document.getElementById('player-detail').innerHTML =
+    '<div class="card"><h3>Карточка игрока ' + p.vk_id + '</h3>' +
+    kvBlock({ max_floor: p.max_floor, current_floor: p.current_floor, hp: p.hp + '/' + pr.max_hp, satiety: p.satiety, gold: p.gold, reputation: p.reputation, trophies: p.trophies, trauma_count: p.trauma_count, weapon_damage: st.weapon_damage, armor: st.armor, penetration: st.penetration, hp_bonus: st.hp_bonus_percent + '%' },
+      { max_floor: 'Макс. этаж', current_floor: 'Текущий этаж', hp: 'HP', satiety: 'Сытость', gold: 'Золото', reputation: 'Репутация', trophies: 'Трофеи', trauma_count: 'Травмы', weapon_damage: 'Урон оружия', armor: 'Броня', penetration: 'Пробивание', hp_bonus: 'Бонус HP' }) +
+    '<p><span class="muted">Инвентарь:</span> ' + inv + '</p>' +
+    '<p><span class="muted">Экипировка:</span> ' + eq + '</p>' +
+    '<p><span class="muted">Навыки:</span> ' + sk + '</p></div>';
+}
+
+async function loadBattles() {
+  const data = await api('/battles');
+  const rows = data.battles.map(b =>
+    '<tr><td>' + b.vk_id + '</td><td>' + (b.monster ? b.monster.name : '—') + '</td><td>' + (b.monster ? b.monster.hp + '/' + b.monster.max_hp : '—') + '</td></tr>'
+  ).join('');
+  document.getElementById('battles').innerHTML =
+    rows ? '<table><thead><tr><th>vk_id</th><th>монстр</th><th>HP</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<p class="muted">Активных боёв нет</p>';
+}
+
+async function loadEconomy() {
+  const e = await api('/economy');
+  document.getElementById('economy-totals').innerHTML = kvBlock(
+    { gold: e.totals.gold, reputation: e.totals.reputation, trophies: e.totals.trophies },
+    { gold: 'Золото', reputation: 'Репутация', trophies: 'Трофеи' }
+  );
+  const topTbl = (list) => '<table><thead><tr><th>vk_id</th><th>этаж</th><th>репутация</th><th>трофеи</th></tr></thead><tbody>' +
+    list.map(p => '<tr><td>' + p.vk_id + '</td><td>' + p.max_floor + '</td><td>' + p.reputation + '</td><td>' + p.trophies + '</td></tr>').join('') + '</tbody></table>';
+  document.getElementById('top-floor').innerHTML = topTbl(e.top_floor);
+  document.getElementById('top-rep').innerHTML = topTbl(e.top_reputation);
+}
+
+async function loadContent() {
+  const c = await api('/content');
+  document.getElementById('content-items').innerHTML =
+    '<table><thead><tr><th>id</th><th>key</th><th>name</th><th>type</th><th>tier</th><th>rarity</th></tr></thead><tbody>' +
+    c.items.map(i => '<tr><td>' + i.id + '</td><td>' + i.key + '</td><td>' + i.name + '</td><td>' + i.type + '</td><td>' + i.tier + '</td><td>' + i.rarity + '</td></tr>').join('') + '</tbody></table>';
+  document.getElementById('content-skills').innerHTML =
+    '<table><thead><tr><th>id</th><th>key</th><th>name</th><th>slot_type</th></tr></thead><tbody>' +
+    c.skills.map(s => '<tr><td>' + s.id + '</td><td>' + s.key + '</td><td>' + s.name + '</td><td>' + s.slot_type + '</td></tr>').join('') + '</tbody></table>';
+  document.getElementById('content-archetypes').innerHTML =
+    '<table><thead><tr><th>id</th><th>key</th><th>name</th></tr></thead><tbody>' +
+    c.archetypes.map(a => '<tr><td>' + a.id + '</td><td>' + a.key + '</td><td>' + a.name + '</td></tr>').join('') + '</tbody></table>';
+}
+
+// автоподключение, если токен уже сохранён
+if (TOKEN) { loadDash().then(() => setConn('подключено ✓', true)).catch(() => setConn('ошибка', false)); }
+</script>
+</body>
+</html>

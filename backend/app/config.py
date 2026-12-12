@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     redis_url: str = 'redis://localhost:6379'
     vk_token: str = ''
     vk_client_secret: str = ''
+    moderator_token: str = ''
 
     @property
     def database_url(self) -> str:

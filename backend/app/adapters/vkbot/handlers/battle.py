@@ -6,9 +6,92 @@ from vkbottle.bot import Message, MessageEvent
 from app.application import combat, economy, players, progression
 from app.application.statuses import PotionStatus
 from app.adapters.vkbot.bot import bot
-from app.adapters.vkbot.handlers.common import battle_kb
-from app.adapters.vkbot.helpers import battle_status, player_status
-from app.adapters.vkbot.keyboards import floor_keyboard
+from app.adapters.vkbot.handlers.common import battle_kb, is_active_skill, send_turn_result
+from app.adapters.vkbot.helpers import battle_status, format_attack, player_status
+from app.adapters.vkbot.keyboards import (
+    confirm_flee_keyboard, floor_keyboard, potions_keyboard,
+)
+
+
+@bot.on.message(text='Атаковать')
+async def attack_handler(message: Message) -> None:
+    turn = await combat.do_attack(message.from_id)
+
+    if turn.monster is None:
+        await message.answer('Бой не начат.', keyboard=floor_keyboard(turn.player))
+        return
+
+    log = format_attack(turn.player_hit, 'Ты', 'Атака', turn.monster.name)
+    if turn.monster_hit is not None:
+        log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+
+    await send_turn_result(message, turn, log)
+
+
+@bot.on.message(func=is_active_skill)
+async def use_skill_button_handler(message: Message) -> None:
+    skills = await combat.get_active_skills(message.from_id)
+    skill = next(s for s in skills if s.name == message.text)
+    turn = await combat.use_skill(message.from_id, skill.skill_id)
+
+    if turn.on_cooldown:
+        await message.answer(
+            f'⏳ Навык «{turn.skill_name}» перезаряжается ({turn.cooldown_remaining} х.)',
+            keyboard=await battle_kb(message.from_id),
+        )
+        return
+    if turn.monster is None:
+        await message.answer('Бой не начат.', keyboard=floor_keyboard(turn.player))
+        return
+
+    log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
+    if turn.monster_hit is not None:
+        log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+
+    await send_turn_result(message, turn, log)
+
+
+@bot.on.message(text='Зелья')
+async def potions_handler(message: Message) -> None:
+    potions = await economy.get_potions(message.from_id)
+    if not potions:
+        await message.answer('У тебя нет зелий.', keyboard=await battle_kb(message.from_id))
+        return
+    lines = '\n'.join(f'🧪 {p.name} ×{p.quantity}' for p in potions)
+    await message.answer(f'Твои зелья:\n{lines}', keyboard=potions_keyboard(potions))
+
+
+@bot.on.message(text='Побег')
+async def flee_handler(message: Message) -> None:
+    await message.answer('Ты уверен, что хочешь сбежать?', keyboard=confirm_flee_keyboard())
+
+
+@bot.on.message(text='Подтвердить')
+async def confirm_flee_handler(message: Message) -> None:
+    turn = await combat.do_flee(message.from_id)
+
+    if turn.monster is None and not turn.fled:
+        await message.answer('Бой не начат.', keyboard=floor_keyboard(turn.player))
+        return
+
+    if turn.fled:
+        status = await player_status(turn.player)
+        await message.answer(f'🏃 Ты сбежал!\n\n{status}', keyboard=floor_keyboard(turn.player))
+        return
+
+    log = '🏃 Побег не удался!\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    await send_turn_result(message, turn, log)
+
+
+@bot.on.message(text='Отмена')
+async def cancel_flee_handler(message: Message) -> None:
+    battle = await progression.get_battle(message.from_id)
+    if battle is None:
+        player = await players.get_or_create_player(message.from_id)
+        await message.answer('Бой не начат.', keyboard=floor_keyboard(player))
+        return
+    player, monster = battle
+    await message.answer(await battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
 async def _handle_potion(event: MessageEvent, vk_id: int, payload: dict) -> None:
