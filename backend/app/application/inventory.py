@@ -48,3 +48,20 @@ async def _grant_loot(session, player: Player, item_key: str | None) -> tuple[st
         return '', False
     added = await add_item_to_inventory(session, player.id, item)
     return (item.name, False) if added else ('', True)
+
+
+async def remove_item_from_inventory(session, player_id: int, item_id: int, quantity: int = 1) -> bool:
+    '''Убрать quantity предметов из инвентаря. False — предмета нет.'''
+    inv = (await session.execute(
+        select(InventoryItem).where(
+            InventoryItem.player_id == player_id,
+            InventoryItem.item_id == item_id,
+        )
+    )).scalars().first()
+    if inv is None:
+        return False
+    if inv.quantity <= quantity:
+        await session.delete(inv)
+    else:
+        inv.quantity -= quantity
+    return True

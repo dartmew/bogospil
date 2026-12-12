@@ -76,7 +76,7 @@ def battle_keyboard(skills: list | None = None) -> str:
     kb.add(Text('Зелья'), color=KeyboardButtonColor.PRIMARY)
     kb.row()
     for s in (skills or []):
-        kb.add(Text(s['name']), color=KeyboardButtonColor.PRIMARY)
+        kb.add(Text(s.name), color=KeyboardButtonColor.PRIMARY)
     if skills:
         kb.row()
     kb.add(Text('Побег'), color=KeyboardButtonColor.NEGATIVE)

@@ -13,21 +13,28 @@ from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.models import Player
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.trauma_repository import TraumaRepository
+from typing import NamedTuple
 
 
-async def try_start_action(vk_id: int, satiety_cost: int = 0) -> tuple[ActionStatus | None, Player, int]:
+class ActionResult(NamedTuple):
+    reason: ActionStatus | None
+    player: Player
+    delay: int
+
+
+async def try_start_action(vk_id: int, satiety_cost: int = 0) -> ActionResult:
     '''Атомарная попытка начать действие. Возвращает (причина | None, player, delay).'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         if await EventRepository().is_pending(vk_id):
-            return ActionStatus.EVENT, player, 0
+            return ActionResult(ActionStatus.EVENT, player, 0)
         delay = game.action_delay(player.satiety)
         if not await ActionRepository().try_claim(vk_id, delay):
-            return ActionStatus.ACTION, player, 0
+            return ActionResult(ActionStatus.ACTION, player, 0)
         if satiety_cost:
             player.satiety = max(0, player.satiety - satiety_cost)
             await session.commit()
-    return None, player, delay
+    return ActionResult(None, player, delay)
 
 
 async def is_busy(vk_id: int) -> bool:

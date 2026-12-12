@@ -53,7 +53,7 @@ async def is_active_skill(event) -> bool:
     if not await progression.is_battling(event.from_id):
         return False
     skills = await combat.get_active_skills(event.from_id)
-    return any(s['name'] == event.text for s in skills)
+    return any(s.name == event.text for s in skills)
 
 
 async def blocked_while_dead(message: Message) -> bool:
@@ -95,14 +95,14 @@ async def blocked(message: Message) -> bool:
 
 async def start_delayed_action(message: Message, satiety_cost: int = 0):
     '''Начать действие с задержкой. Возвращает (player, delay) или None, если заблокировано.'''
-    reason, player, delay = await progression.try_start_action(message.from_id, satiety_cost=satiety_cost)
-    if reason == ActionStatus.EVENT:
-        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(player))
+    result = await progression.try_start_action(message.from_id, satiety_cost=satiety_cost)
+    if result.reason == ActionStatus.EVENT:
+        await message.answer('Сначала разберись с текущим событием.', keyboard=floor_keyboard(result.player))
         return None
-    if reason == ActionStatus.ACTION:
-        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(player))
+    if result.reason == ActionStatus.ACTION:
+        await message.answer('Действие уже выполняется…', keyboard=floor_keyboard(result.player))
         return None
-    return player, delay
+    return result.player, result.delay
 
 
 async def complete_rest_after(vk_id: int, delay: int) -> None:

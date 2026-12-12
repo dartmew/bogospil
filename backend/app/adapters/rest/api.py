@@ -12,7 +12,7 @@ from app.adapters.rest.schemas import (
 )
 from app.application.combat_stats import to_combat_stats
 from app.application.economy import consume_item
-from app.application.inventory import add_item_to_inventory
+from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
 from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
 
@@ -164,16 +164,9 @@ async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int 
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
 
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
-            raise HTTPException(status_code=404, detail='Book not in inventory')
-
-        book = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
+        book = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+        if book is None:
+            raise HTTPException(status_code=404, detail='Book not found')
         skill_id = (book.effects or {}).get('skill_id')
         skill = (await session.execute(select(Skill).where(Skill.id == skill_id))).scalar_one_or_none()
         if skill is None or skill.slot_type != slot_type:
@@ -191,10 +184,8 @@ async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int 
             raise HTTPException(status_code=404, detail='Slot not found')
 
         slot.skill_id = skill_id
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
+        if not await remove_item_from_inventory(session, player.id, item_id):
+            raise HTTPException(status_code=404, detail='Book not in inventory')
         await session.commit()
         return {'status': 'ok'}
 
@@ -264,20 +255,9 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
         if item.type != SLOT_TO_TYPE[slot]:
             raise HTTPException(status_code=400, detail='Item type does not match slot')
 
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == body.item_id,
-            )
-        )).scalars().first()
-        if inv is None:
-            raise HTTPException(status_code=404, detail='Item not in inventory')
-
         # 1) убрать новый предмет из инвентаря (освобождает ячейку)
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
+        if not await remove_item_from_inventory(session, player.id, body.item_id):
+            raise HTTPException(status_code=404, detail='Item not in inventory')
         await session.flush()
 
         # 2) вернуть старый предмет, если слот был занят
@@ -295,23 +275,12 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
 async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
-
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
-            raise HTTPException(status_code=404, detail='Item not in inventory')
-
-        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one()
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+        if item is None:
+            raise HTTPException(status_code=404, detail='Item not found')
         price = _sell_price(item)
-
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
+        if not await remove_item_from_inventory(session, player.id, item_id):
+            raise HTTPException(status_code=404, detail='Item not in inventory')
         player.gold += price
         await session.commit()
         return {'status': 'ok', 'price': price, 'gold': player.gold}
@@ -321,20 +290,8 @@ async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
 async def drop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
-
-        inv = (await session.execute(
-            select(InventoryItem).where(
-                InventoryItem.player_id == player.id,
-                InventoryItem.item_id == item_id,
-            )
-        )).scalars().first()
-        if inv is None:
+        if not await remove_item_from_inventory(session, player.id, item_id):
             raise HTTPException(status_code=404, detail='Item not in inventory')
-
-        if inv.quantity <= 1:
-            await session.delete(inv)
-        else:
-            inv.quantity -= 1
         await session.commit()
         return {'status': 'ok'}
 
@@ -360,10 +317,10 @@ async def _ensure_equipment_slots(session, player_id: int) -> None:
 async def use_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
-        status, _, max_hp = await consume_item(session, player, item_id)
-        if status == PotionStatus.NO_ITEM:
+        r = await consume_item(session, player, item_id)
+        if r.status == PotionStatus.NO_ITEM:
             raise HTTPException(status_code=404, detail='Item not in inventory')
-        return {'status': 'ok', 'hp': player.hp, 'max_hp': max_hp}
+        return {'status': 'ok', 'hp': player.hp, 'max_hp': r.max_hp}
 
 
 @router.get('/shop/catalog')

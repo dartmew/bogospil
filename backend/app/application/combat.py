@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from typing import NamedTuple
 
 from app.domain import game
 from app.application.combat_stats import to_combat_stats, to_domain_archetype
@@ -16,6 +17,12 @@ from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.skill_cooldown_repository import SkillCooldownRepository
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
+
+
+class SkillInfo(NamedTuple):
+    skill_id: int
+    name: str
+    effects: dict
 
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
@@ -195,7 +202,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
         return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit)
 
 
-async def get_active_skills(vk_id: int) -> list[dict]:
+async def get_active_skills(vk_id: int) -> list[SkillInfo]:
     '''Активные навыки игрока (из слотов).'''
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
@@ -206,10 +213,7 @@ async def get_active_skills(vk_id: int) -> list[dict]:
             .join(Skill, SkillSlot.skill_id == Skill.id)
             .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'active')
         )).all()
-        return [
-            {'skill_id': slot.skill_id, 'name': skill.name, 'effects': skill.effects or {}}
-            for slot, skill in rows
-        ]
+        return [SkillInfo(slot.skill_id, skill.name, skill.effects or {}) for slot, skill in rows]
 
 
 async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:

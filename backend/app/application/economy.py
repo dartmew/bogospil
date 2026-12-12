@@ -1,14 +1,34 @@
 from sqlalchemy import select
+from typing import NamedTuple
 
 from app.application.combat_stats import passive_hp_bonus
 from app.application.players import _get_or_create_player
 from app.application.statuses import BuyStatus, EatStatus, PotionStatus, TraumaStatus
+from app.application.inventory import remove_item_from_inventory
 from app.domain import combat
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.models import InventoryItem, Item, Player
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.trauma_repository import TraumaRepository
+
+
+class ConsumeResult(NamedTuple):
+    status: PotionStatus
+    healed: int
+    max_hp: int
+
+
+class PotionResult(NamedTuple):
+    status: PotionStatus
+    player: Player | None
+    healed: int
+
+
+class PotionInfo(NamedTuple):
+    item_id: int
+    name: str
+    quantity: int
 
 
 async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
@@ -63,7 +83,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
         return TraumaStatus.PAID, player
 
 
-async def get_potions(vk_id: int) -> list[dict]:
+async def get_potions(vk_id: int) -> list[PotionInfo]:
     '''Зелья (consumable) в инвентаре игрока.'''
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
@@ -74,26 +94,14 @@ async def get_potions(vk_id: int) -> list[dict]:
             .join(Item, InventoryItem.item_id == Item.id)
             .where(InventoryItem.player_id == player.id, Item.type == 'consumable')
         )).all()
-        return [
-            {'item_id': inv.item_id, 'name': item.name, 'quantity': inv.quantity}
-            for inv, item in rows
-        ]
+        return [PotionInfo(inv.item_id, item.name, inv.quantity) for inv, item in rows]
 
 
-async def consume_item(session, player: Player, item_id: int) -> tuple[PotionStatus, int, int]:
+async def consume_item(session, player: Player, item_id: int) -> ConsumeResult:
     '''Использовать расходник из инвентаря. Возвращает (статус, вылечено, max_hp).'''
     item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
     if item is None or item.type != 'consumable':
-        return PotionStatus.NO_ITEM, 0, 0
-
-    inv = (await session.execute(
-        select(InventoryItem).where(
-            InventoryItem.player_id == player.id,
-            InventoryItem.item_id == item_id,
-        )
-    )).scalars().first()
-    if inv is None:
-        return PotionStatus.NO_ITEM, 0, 0
+        return ConsumeResult(PotionStatus.NO_ITEM, 0, 0)
 
     effects = item.effects or {}
     max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
@@ -103,26 +111,24 @@ async def consume_item(session, player: Player, item_id: int) -> tuple[PotionSta
         healed = max(0, min(heal, max_hp - player.hp))
         player.hp = min(player.hp + heal, max_hp)
 
-    if inv.quantity <= 1:
-        await session.delete(inv)
-    else:
-        inv.quantity -= 1
+    if not await remove_item_from_inventory(session, player.id, item_id):
+        return ConsumeResult(PotionStatus.NO_ITEM, 0, 0)
 
     await session.commit()
-    return PotionStatus.OK, healed, max_hp
+    return ConsumeResult(PotionStatus.OK, healed, max_hp)
 
 
-async def use_potion(vk_id: int, item_id: int) -> tuple[PotionStatus, Player | None, int]:
-    '''Использовать зелье по item_id (бот, лимит «одно за ход»). Возвращает (статус, игрок, вылечено).'''
+async def use_potion(vk_id: int, item_id: int) -> PotionResult:
+    '''Использовать зелье по item_id (бот, лимит «одно за ход»).'''
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
-            return PotionStatus.NO_PLAYER, None, 0
+            return PotionResult(PotionStatus.NO_PLAYER, None, 0)
 
         if await BattlePotionRepository().is_used(vk_id):
-            return PotionStatus.ALREADY_USED, player, 0
+            return PotionResult(PotionStatus.ALREADY_USED, player, 0)
 
-        status, healed, _ = await consume_item(session, player, item_id)
-        if status == PotionStatus.OK:
+        r = await consume_item(session, player, item_id)
+        if r.status == PotionStatus.OK:
             await BattlePotionRepository().mark_used(vk_id)
-        return status, player, healed
+        return PotionResult(r.status, player, r.healed)
