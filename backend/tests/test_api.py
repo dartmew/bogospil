@@ -268,3 +268,59 @@ def test_concurrent_mixed_load(db_ready):
             codes = await asyncio.gather(*tasks)
             assert all(code == 200 for code in codes)
     run_test(scenario)
+
+
+def test_invalid_json_422(db_ready):
+    '''Некорректный JSON в теле — 422, сервер не падает.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+                             content=b'{invalid json', headers={'Content-Type': 'application/json'})
+            assert r.status_code == 422
+    run_test(scenario)
+
+
+def test_non_integer_path_422(db_ready):
+    '''Нечисловой item_id в пути — 422.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.post('/players/inventory/abc/use', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 422
+    run_test(scenario)
+
+
+def test_equip_unknown_slot_400(db_ready):
+    '''Неизвестный слот экипировки — 400.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.post('/players/equipment/boots', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': 1})
+            assert r.status_code == 400
+    run_test(scenario)
+
+
+def test_shop_buy_unknown_item_404(db_ready):
+    '''Покупка несуществующего предмета — 404.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            r = await c.post('/players/shop/buy/999999', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 404
+    run_test(scenario)
+
+
+def test_load_200_concurrent_requests(db_ready):
+    '''Нагрузочный: 200 одновременных GET — все 200, без 5xx и падений.'''
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with _client() as c:
+            async def hit(_):
+                r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+                return r.status_code
+
+            codes = await asyncio.gather(*[hit(i) for i in range(200)])
+            assert codes == [200] * 200
+    run_test(scenario)
