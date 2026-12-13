@@ -11,6 +11,7 @@ from app.domain.engine import AttackResult, Combatant
 from app.domain.events import ALL_EVENTS, EventResult
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
+from app.infrastructure.events import publish_event
 from app.infrastructure.models import Archetype as ORMArchetype, Player, Skill, SkillSlot
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
@@ -124,6 +125,13 @@ async def _victory(session, vk_id: int, player: Player, monster: Combatant,
         game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian),
     )
     await session.commit()
+    await publish_event('victory', vk_id, {
+        'monster': monster.name,
+        'guardian': monster.is_guardian,
+        'trophies': trophies,
+        'reputation': rep,
+        'loot': loot_name,
+    })
     return BattleTurn(player, monster, player_hit, None, victory=True, trophies=trophies,
                       reputation=rep, loot_name=loot_name, loot_lost=loot_lost, skill_name=skill_name)
 
@@ -137,6 +145,7 @@ async def _defeat(session, vk_id: int, player: Player, monster: Combatant,
     await session.commit()
     await DeathRepository().mark_death(vk_id)
     await GuardianRepository().reset(vk_id)
+    await publish_event('defeat', vk_id, {'monster': monster.name, 'lost_stat': lost})
     return BattleTurn(player, monster, player_hit, monster_hit, defeat=True, lost_stat=lost, skill_name=skill_name)
 
 
@@ -169,6 +178,14 @@ async def do_attack(vk_id: int) -> BattleTurn:
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
+        await publish_event('attack', vk_id, {
+            'monster': monster.name,
+            'player_damage': player_hit.damage,
+            'player_crit': player_hit.crit,
+            'monster_damage': monster_hit.damage if monster_hit else 0,
+            'player_hp': player.hp,
+            'monster_hp': monster.hp,
+        })
         return BattleTurn(player, monster, player_hit, monster_hit)
 
 
@@ -189,6 +206,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
         if game.try_flee(stats, monster):
             await _end_battle(vk_id)
             await session.commit()
+            await publish_event('flee', vk_id, {'monster': monster.name, 'success': True})
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
@@ -199,6 +217,7 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
+        await publish_event('flee', vk_id, {'monster': monster.name, 'success': False})
         return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit)
 
 
@@ -265,4 +284,9 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
+        await publish_event('skill', vk_id, {
+            'skill': skill.name,
+            'monster': monster.name,
+            'damage': player_hit.damage,
+        })
         return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name)

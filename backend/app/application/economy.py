@@ -8,6 +8,7 @@ from app.application.inventory import remove_item_from_inventory
 from app.domain import combat
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.db import async_session
+from app.infrastructure.events import publish_event
 from app.infrastructure.models import InventoryItem, Item, Player
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.trauma_repository import TraumaRepository
@@ -42,6 +43,7 @@ async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
         player.gold -= 15
         player.satiety = 100
         await session.commit()
+        await publish_event('eat', vk_id, {'status': 'ok'})
         return EatStatus.OK, player
 
 
@@ -58,6 +60,7 @@ async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
         setattr(player, stat_field, getattr(player, stat_field) + 1)
         setattr(player, stat_field + '_purchases', purchases + 1)
         await session.commit()
+        await publish_event('buy_stat', vk_id, {'stat': stat_field})
         return BuyStatus.OK, player
 
 
@@ -73,6 +76,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
             player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
             await session.commit()
             await TraumaRepository().mark_free_used(vk_id)
+            await publish_event('remove_trauma', vk_id, {'status': 'free'})
             return TraumaStatus.FREE, player
         if player.reputation < 50:
             return TraumaStatus.NO_REPUTATION, player
@@ -80,6 +84,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
         player.trauma_count = 0
         player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
         await session.commit()
+        await publish_event('remove_trauma', vk_id, {'status': 'paid'})
         return TraumaStatus.PAID, player
 
 

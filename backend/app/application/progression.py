@@ -7,6 +7,7 @@ from app.domain.engine import Combatant
 from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
+from app.infrastructure.events import publish_event
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.event_repository import EventRepository
 from app.infrastructure.guardian_repository import GuardianRepository
@@ -74,6 +75,7 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
             player.current_floor += 1
             await session.commit()
             await GuardianRepository().reset(vk_id)
+            await publish_event('move_up', vk_id, {'floor': player.current_floor})
         return moved, player
 
 
@@ -85,6 +87,7 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
         if moved:
             player.current_floor -= 1
             await session.commit()
+            await publish_event('move_down', vk_id, {'floor': player.current_floor})
         return moved, player
 
 
