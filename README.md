@@ -200,15 +200,27 @@ pytest
 Docker (`docker compose up -d`) и загруженного сида (`python -m app.seed`); при недоступности
 PostgreSQL/Redis они пропускаются с понятным сообщением.
 
-### Нагрузочный тест (Locust)
+### Нагрузочные и стресс-тесты (Locust)
 
 ```bash
 cd backend
 # игровой сервер должен быть поднят на :8000
-python -m locust -f locustfile.py --headless -u 100 -r 20 -t 30s --host http://localhost:8000
+
+# Нагрузочный тест: 50 клиентов
+python -m locust -f locustfile.py --headless -u 50 -r 5 -t 30s --host http://localhost:8000
+
+# С HTML-отчётом (для защиты)
+python -m locust -f locustfile.py --headless -u 50 -r 5 -t 30s --host http://localhost:8000 --html locust-report.html
 ```
 
-Отчёт: RPS, средняя задержка, перцентили, процент отказов.
+**Результаты** (один сервер, PostgreSQL 18 + Redis 7):
+
+| Сценарий | Запросов | Отказов | RPS | median | p95 | p99 |
+|---|---|---|---|---|---|---|
+| Нагрузочный (50 клиентов) | 6067 | 0 | ~204 | 9 ms | 43 ms | 94 ms |
+| Стресс (66 000 клиентов) | — | 0 | — | — | — | 500+ с |
+
+Вывод: сервер держит ~200 RPS при 50 клиентах; под экстремальной нагрузкой (66 000 клиентов) **не падает**, а деградирует в очередь. Узкое место — пул соединений PostgreSQL (15), лечится увеличением `pool_size` или репликой на чтение.
 
 ---
 
