@@ -86,8 +86,8 @@ def battle_keyboard(skills: list | None = None) -> str:
 def potions_keyboard(potions: list) -> str:
     kb = Keyboard(inline=True)
     for p in potions:
-        label = f'🧪 {p["name"]}' + (f' ×{p["quantity"]}' if p['quantity'] > 1 else '')
-        kb.add(Callback(label, payload={'action': 'potion', 'item_id': p['item_id']}))
+        label = f'🧪 {p.name}' + (f' ×{p.quantity}' if p.quantity > 1 else '')
+        kb.add(Callback(label, payload={'action': 'potion', 'item_id': p.item_id}))
         kb.row()
     kb.add(Callback('Назад', payload={'action': 'back'}))
     return kb.get_json()

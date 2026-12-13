@@ -2,6 +2,7 @@ import random
 
 from vkbottle import GroupEventType
 from vkbottle.bot import Message, MessageEvent
+from vkbottle.exception_factory.base_exceptions import VKAPIError
 
 from app.application import combat, economy, players, progression
 from app.application.statuses import PotionStatus
@@ -94,6 +95,22 @@ async def cancel_flee_handler(message: Message) -> None:
     await message.answer(await battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
+async def _safe_edit(event: MessageEvent, text: str, keyboard) -> None:
+    '''Редактирование сообщения; при flood control (код 9) — отправить новым сообщением.'''
+    try:
+        await event.edit_message(text, keyboard=keyboard)
+    except VKAPIError:
+        try:
+            await bot.api.messages.send(
+                user_id=event.user_id,
+                random_id=random.getrandbits(31),
+                message=text,
+                keyboard=keyboard,
+            )
+        except VKAPIError:
+            pass
+
+
 async def _handle_potion(event: MessageEvent, vk_id: int, payload: dict) -> None:
     '''Обработка кнопки зелья в бою.'''
     r = await economy.use_potion(vk_id, payload['item_id'])
@@ -114,7 +131,7 @@ async def _handle_potion(event: MessageEvent, vk_id: int, payload: dict) -> None
     else:
         text = 'У тебя нет такого зелья.'
         kb = await battle_kb(vk_id)
-    await event.edit_message(text, keyboard=kb)
+    await _safe_edit(event, text, kb)
 
 
 async def _handle_back(event: MessageEvent, vk_id: int) -> None:
@@ -122,10 +139,10 @@ async def _handle_back(event: MessageEvent, vk_id: int) -> None:
     battle = await progression.get_battle(vk_id)
     if battle is None:
         player = await players.get_or_create_player(vk_id)
-        await event.edit_message('Бой не начат.', keyboard=floor_keyboard(player))
+        await _safe_edit(event, 'Бой не начат.', floor_keyboard(player))
     else:
         p, m = battle
-        await event.edit_message(await battle_status(p, m), keyboard=await battle_kb(vk_id))
+        await _safe_edit(event, await battle_status(p, m), await battle_kb(vk_id))
 
 
 async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None:
@@ -163,7 +180,7 @@ async def _handle_resolve(event: MessageEvent, vk_id: int, payload: dict) -> Non
     '''Исход не-боевого события (не атака).'''
     result, player = await combat.resolve_and_apply(vk_id, payload['key'], payload.get('option', 0))
     ps = await player_status(player)
-    await event.edit_message(f'{result.text}\n\n{ps}', keyboard=floor_keyboard(player))
+    await _safe_edit(event, f'{result.text}\n\n{ps}', floor_keyboard(player))
 
 
 @bot.on.raw_event(GroupEventType.MESSAGE_EVENT, dataclass=MessageEvent)

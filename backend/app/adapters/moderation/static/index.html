@@ -50,6 +50,7 @@
   <button data-tab="battles" onclick="showTab('battles')">Бои</button>
   <button data-tab="economy" onclick="showTab('economy')">Экономика</button>
   <button data-tab="content" onclick="showTab('content')">Контент</button>
+  <button data-tab="feed" onclick="showTab('feed')">Лента</button>
   <button data-tab="audit" onclick="showTab('audit')">Аудит</button>
 </nav>
 
@@ -98,6 +99,20 @@
     <div class="card"><h3>Архетипы</h3><div id="content-archetypes"></div></div>
   </section>
 
+  <section id="tab-feed" class="hidden">
+    <div class="card">
+      <div class="row">
+        <input id="feed-filter" placeholder="vk_id игрока (пусто = все события)" style="flex:1;min-width:180px">
+        <button onclick="filterFeed()">Показать игрока</button>
+        <button onclick="clearFilter()">Все события</button>
+        <button onclick="connectWS()">Переподключить</button>
+        <span id="ws-status" class="muted"></span>
+      </div>
+      <div id="feed-filter-label" class="muted" style="margin-bottom:8px"></div>
+      <div id="feed-log"></div>
+    </div>
+  </section>
+
   <section id="tab-audit" class="hidden">
     <div class="card">
       <h3>Журнал действий модератора</h3>
@@ -138,6 +153,7 @@ function connect() {
   TOKEN = document.getElementById('token').value.trim();
   localStorage.setItem('moderator_token', TOKEN);
   loadDash().then(() => setConn('подключено ✓', true)).catch(() => setConn('ошибка подключения', false));
+  connectWS();
 }
 
 function showTab(tab) {
@@ -276,8 +292,99 @@ async function loadAudit() {
          : '<p class="muted">Журнал пуст</p>';
 }
 
+let ws = null;
+let feedFilter = null;
+
+function connectWS() {
+  if (ws) { ws.close(); ws = null; }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/api/ws?token=' + encodeURIComponent(TOKEN));
+  ws.onopen = () => document.getElementById('ws-status').textContent = 'live ✓';
+  ws.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (feedFilter !== null && ev.vk_id !== feedFilter) return;
+    prependEvent(ev);
+  };
+  ws.onclose = () => document.getElementById('ws-status').textContent = 'отключено';
+  ws.onerror = () => document.getElementById('ws-status').textContent = 'ошибка';
+}
+
+function filterFeed() {
+  const v = document.getElementById('feed-filter').value.trim();
+  feedFilter = v ? parseInt(v, 10) : null;
+  document.getElementById('feed-log').innerHTML = '';
+  updateFeedLabel();
+}
+
+function clearFilter() {
+  feedFilter = null;
+  document.getElementById('feed-filter').value = '';
+  document.getElementById('feed-log').innerHTML = '';
+  updateFeedLabel();
+}
+
+function updateFeedLabel() {
+  const el = document.getElementById('feed-filter-label');
+  el.textContent = feedFilter !== null
+    ? 'Показываю только: vk_id = ' + feedFilter
+    : 'Показываю: все события';
+}
+
+function formatTime(ts) {
+  return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function formatEvent(ev) {
+  const d = ev.data || {};
+  switch (ev.type) {
+    case 'attack':
+      return '⚔️ Атака → ' + d.monster + ': урон ' + d.player_damage + (d.player_crit ? ' 💥КРИТ' : '') + ', ответ ' + d.monster_damage;
+    case 'skill':
+      return '✨ Навык «' + d.skill + '» → ' + d.monster + ': урон ' + d.damage;
+    case 'flee':
+      return '🏃 Побег' + (d.success ? ' удался' : ' не удался') + (d.monster ? ' (' + d.monster + ')' : '');
+    case 'victory':
+      return '🏆 Победа над ' + d.monster + (d.guardian ? ' (Хранитель!)' : '') + ': +' + d.trophies + '💀 +' + d.reputation + '⭐' + (d.loot ? ', лут: ' + d.loot : '');
+    case 'defeat':
+      return '💀 Поражение от ' + d.monster + (d.lost_stat ? ', потерян стат: ' + d.lost_stat : '');
+    case 'move_up':
+      return '⬆️ Поднялся на этаж ' + d.floor;
+    case 'move_down':
+      return '⬇️ Спустился на этаж ' + d.floor;
+    case 'eat':
+      return '🍞 Поел (сытость восстановлена)';
+    case 'buy_stat':
+      return '💪 Купил +1 к стате: ' + d.stat;
+    case 'remove_trauma':
+      return '⛪ Снял травмы (' + d.status + ')';
+    default:
+      return ev.type + ' ' + JSON.stringify(d);
+  }
+}
+
+function prependEvent(ev) {
+  const box = document.getElementById('feed-log');
+  const el = document.createElement('div');
+  el.style.padding = '5px 0';
+  el.style.borderBottom = '1px solid #334155';
+  el.style.fontSize = '13px';
+  const when = document.createElement('span');
+  when.className = 'muted';
+  when.textContent = '[' + formatTime(ev.ts) + '] ';
+  const who = document.createElement('span');
+  who.style.color = '#38bdf8';
+  who.textContent = '#' + ev.vk_id + ' ';
+  const what = document.createElement('span');
+  what.textContent = formatEvent(ev);
+  el.append(when, who, what);
+  box.prepend(el);
+  while (box.children.length > 200) box.removeChild(box.lastChild);
+}
+
+updateFeedLabel();
+
 // автоподключение, если токен уже сохранён
-if (TOKEN) { loadDash().then(() => setConn('подключено ✓', true)).catch(() => setConn('ошибка', false)); }
+if (TOKEN) { loadDash().then(() => setConn('подключено ✓', true)).catch(() => setConn('ошибка', false)); connectWS(); }
 </script>
 </body>
 </html>
