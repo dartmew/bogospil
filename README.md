@@ -35,7 +35,9 @@
 - **Экономика**: золото / репутация / трофеи; таверна, гильдия, часовня, магазин.
 - **Экипировка + навыки**: оружие/броня/украшения; 3 активных + 6 пассивных книг навыков.
 - **REST API + Swagger**, авторизация через подпись VK Mini App (HMAC-SHA256).
-- **64 теста**: юнит, интеграционные (БД/Redis) и REST API (включая конкурентность).
+- **Событийный слой**: игровые события (бой, движение, экономика) публикуются в Redis Pub/Sub.
+- **Панель модератора**: метрики, поиск игроков, спектейт, сброс/выдача, аудит — с живой лентой по WebSocket.
+- **69 тестов**: юнит, интеграционные (БД/Redis), REST API (ошибки + конкурентность) + нагрузка (Locust).
 
 ---
 
@@ -57,10 +59,12 @@ flowchart LR
 
 | Слой | Ответственность |
 |---|---|
-| `adapters/` | клиенты: бот (`vkbot`), REST (`rest`) |
+| `adapters/` | клиенты: бот (`vkbot`), REST (`rest`), панель модератора (`moderation`) |
 | `application/` | сервисы-сценарии (combat, economy, inventory, players, progression) |
 | `domain/` | чистые правила без I/O (combat, engine, events, game, monster) |
 | `infrastructure/` | ORM-модели, репозитории, PostgreSQL/Redis |
+
+События игровых действий публикуются в Redis Pub/Sub (`game:events`); панель модератора стримит их по WebSocket.
 
 ---
 
@@ -83,14 +87,15 @@ bogospil/
 ├── backend/
 │   ├── alembic/               # миграции БД
 │   ├── app/
-│   │   ├── adapters/          # vkbot (бот), rest (FastAPI)
+│   │   ├── adapters/          # vkbot (бот), rest (FastAPI), moderation (панель модератора)
 │   │   ├── application/       # сервисы: combat, combat_stats, economy, inventory, players, progression
 │   │   ├── domain/            # чистые правила: combat, engine, events, game, monster
-│   │   ├── infrastructure/    # models, repositories, db, redis
+│   │   ├── infrastructure/    # models, repositories, db, redis, events (Pub/Sub)
 │   │   ├── config.py          # настройки (pydantic-settings)
 │   │   ├── main.py            # FastAPI entrypoint
 │   │   └── seed.py            # наполнение БД (предметы/навыки/архетипы)
-│   ├── tests/                 # 43 юнит + 6 интеграционных + 15 REST API
+│   ├── tests/                 # 43 юнит + 6 интеграционных + 20 REST API
+│   ├── locustfile.py          # нагрузочный тест (Locust)
 │   ├── requirements.txt
 │   └── alembic.ini
 ├── frontend/                  # React + VKUI + Vite (Mini App)
@@ -141,7 +146,7 @@ alembic upgrade head
 python -m app.seed
 ```
 
-### 4. Запуск сервисов (три процесса)
+### 4. Запуск сервисов (четыре процесса)
 
 ```bash
 # Бот (геймплей во ВКонтакте)
@@ -152,13 +157,17 @@ python -m app.adapters.vkbot.main
 cd backend
 uvicorn app.main:app --reload --port 8000
 
+# Панель модератора (отдельный порт, localhost)
+cd backend
+uvicorn app.adapters.moderation.app:app --port 8001 --host 127.0.0.1
+
 # Frontend (Mini App)
 cd frontend
 npm install
 npm run dev          # http://localhost:5173
 ```
 
-Swagger: <http://localhost:8000/docs>.
+Swagger: <http://localhost:8000/docs>. Панель модератора: <http://localhost:8001/>.
 
 ---
 
@@ -176,6 +185,7 @@ Swagger: <http://localhost:8000/docs>.
 | `REDIS_URL` | `redis://localhost:6379` | Redis |
 | `VK_TOKEN` | — | токен сообщества для бота |
 | `VK_CLIENT_SECRET` | — | секрет Mini App; пусто = dev-режим (без проверки подписи) |
+| `MODERATOR_TOKEN` | — | токен доступа к панели модератора |
 
 ---
 
@@ -186,9 +196,19 @@ cd backend
 pytest
 ```
 
-Ожидается **64 passed** (43 юнит + 6 интеграционных + 15 REST API, включая 2 теста конкурентности). Интеграционные тесты требуют поднятого
+Ожидается **69 passed** (43 юнит + 6 интеграционных + 20 REST API: типовые, граничные, ошибки и конкурентность). Интеграционные тесты требуют поднятого
 Docker (`docker compose up -d`) и загруженного сида (`python -m app.seed`); при недоступности
 PostgreSQL/Redis они пропускаются с понятным сообщением.
+
+### Нагрузочный тест (Locust)
+
+```bash
+cd backend
+# игровой сервер должен быть поднят на :8000
+python -m locust -f locustfile.py --headless -u 100 -r 20 -t 30s --host http://localhost:8000
+```
+
+Отчёт: RPS, средняя задержка, перцентили, процент отказов.
 
 ---
 
@@ -231,10 +251,8 @@ PostgreSQL/Redis они пропускаются с понятным сообщ�
 
 ## Дорожная карта (post-MVP)
 
-- **PvP** (асинхронные проекции → реальное время) и рейтинг.
-- **Второй протокол** — WebSocket (live-обновления боя).
+- **PvP / Арена** (реальное время) и рейтинг.
 - **Классы**, биомы, рюкзак, сон в таверне.
-- **Нагрузочные тесты** (locust/autotests).
 - Деплой на VPS, глобальный чат и аукцион.
 
 ---
