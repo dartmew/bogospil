@@ -1,3 +1,6 @@
+<img width="1920" height="768" alt="bogospil-cover-final" src="https://github.com/user-attachments/assets/283e57e0-ad43-40f1-b4a8-d5070fc6b6be" />
+
+
 # Богошпиль: Восхождение
 
 Текстовая MMORPG во ВКонтакте. Игрок — **Восходящий**, который поднимается по бесконечной Башне Богов:
