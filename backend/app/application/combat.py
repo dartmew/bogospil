@@ -120,10 +120,22 @@ async def _victory(session, vk_id: int, player: Player, monster: Combatant,
         player.max_floor = player.current_floor + 1
     player.trophies += trophies
     player.reputation += rep
-    loot_name, loot_lost = await _grant_loot(
+    loot_names: list[str] = []
+    loot_lost = False
+    if monster.is_guardian:
+        # Особый дроп Хранителя — Небесное ядро, всегда в дополнение к обычной награде.
+        core_name, core_lost = await _grant_loot(session, player, game.GUARDIAN_BONUS_LOOT)
+        if core_name:
+            loot_names.append(core_name)
+        loot_lost = loot_lost or core_lost
+    rolled_name, rolled_lost = await _grant_loot(
         session, player,
         game.roll_loot(monster.archetype_key, player.current_floor, monster.is_guardian),
     )
+    if rolled_name:
+        loot_names.append(rolled_name)
+    loot_lost = loot_lost or rolled_lost
+    loot_name = ', '.join(loot_names)
     await session.commit()
     await publish_event('victory', vk_id, {
         'monster': monster.name,

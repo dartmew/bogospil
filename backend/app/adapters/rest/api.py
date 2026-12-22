@@ -11,9 +11,10 @@ from app.adapters.rest.schemas import (
     SkillOut, SkillSlotOut,
 )
 from app.application.combat_stats import to_combat_stats
+from app.application.alchemy import smelt_beast_cores
 from app.application.economy import consume_item
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
-from app.application.statuses import PotionStatus
+from app.application.statuses import PotionStatus, SmeltStatus
 from app.adapters.rest.auth import get_vk_user
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
@@ -314,13 +315,36 @@ async def _ensure_equipment_slots(session, player_id: int) -> None:
 
 
 @router.post('/inventory/{item_id}/use')
-async def use_item(item_id: int, vk_id: int = Depends(get_vk_user)):
+async def use_item(item_id: int, stat: str | None = None, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
-        r = await consume_item(session, player, item_id)
+        r = await consume_item(session, player, item_id, stat=stat)
         if r.status == PotionStatus.NO_ITEM:
             raise HTTPException(status_code=404, detail='Item not in inventory')
-        return {'status': 'ok', 'hp': player.hp, 'max_hp': r.max_hp}
+        if r.status == PotionStatus.NEED_STAT_CHOICE:
+            raise HTTPException(status_code=400, detail='Choose a stat: strength, agility, endurance, luck, accuracy')
+        if r.status == PotionStatus.INVALID_STAT:
+            raise HTTPException(status_code=400, detail='Unknown stat')
+        return {
+            'status': 'ok', 'hp': player.hp, 'max_hp': r.max_hp,
+            'stat': r.stat, 'stat_value': r.stat_value,
+        }
+
+
+@router.post('/alchemy/smelt-core')
+async def smelt_core(vk_id: int = Depends(get_vk_user)):
+    '''Алхимическая печь: 50 Ядер зверя → шанс 30% получить Небесное ядро.'''
+    r = await smelt_beast_cores(vk_id)
+    if r.status == SmeltStatus.NOT_ENOUGH_CORES:
+        raise HTTPException(status_code=400, detail='Need 50 beast cores')
+    if r.status == SmeltStatus.INVENTORY_FULL:
+        raise HTTPException(status_code=400, detail='Inventory full')
+    if r.status == SmeltStatus.NO_RECIPE:
+        raise HTTPException(status_code=500, detail='Recipe unavailable')
+    return {
+        'status': 'ok', 'success': r.success, 'consumed': r.consumed, 'returned': r.returned,
+        'gained': r.gained, 'remaining_cores': r.remaining_cores,
+    }
 
 
 @router.get('/shop/catalog')

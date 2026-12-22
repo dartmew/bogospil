@@ -18,6 +18,8 @@ class ConsumeResult(NamedTuple):
     status: PotionStatus
     healed: int
     max_hp: int
+    stat: str | None = None
+    stat_value: int | None = None
 
 
 class PotionResult(NamedTuple):
@@ -30,6 +32,9 @@ class PotionInfo(NamedTuple):
     item_id: int
     name: str
     quantity: int
+
+
+PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance', 'luck', 'accuracy')
 
 
 async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
@@ -99,10 +104,15 @@ async def get_potions(vk_id: int) -> list[PotionInfo]:
             .join(Item, InventoryItem.item_id == Item.id)
             .where(InventoryItem.player_id == player.id, Item.type == 'consumable')
         )).all()
-        return [PotionInfo(inv.item_id, item.name, inv.quantity) for inv, item in rows]
+        # В боевом списке — только лечащие зелья; Небесное ядро съедается вне боя.
+        return [
+            PotionInfo(inv.item_id, item.name, inv.quantity)
+            for inv, item in rows
+            if 'heal_percent' in (item.effects or {})
+        ]
 
 
-async def consume_item(session, player: Player, item_id: int) -> ConsumeResult:
+async def consume_item(session, player: Player, item_id: int, stat: str | None = None) -> ConsumeResult:
     '''Использовать расходник из инвентаря. Возвращает (статус, вылечено, max_hp).'''
     item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
     if item is None or item.type != 'consumable':
@@ -110,6 +120,19 @@ async def consume_item(session, player: Player, item_id: int) -> ConsumeResult:
 
     effects = item.effects or {}
     max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+
+    if 'permanent_stat' in effects:
+        if stat is None:
+            return ConsumeResult(PotionStatus.NEED_STAT_CHOICE, 0, max_hp)
+        if stat not in PERMANENT_STAT_FIELDS:
+            return ConsumeResult(PotionStatus.INVALID_STAT, 0, max_hp)
+        if not await remove_item_from_inventory(session, player.id, item_id):
+            return ConsumeResult(PotionStatus.NO_ITEM, 0, max_hp)
+        new_value = getattr(player, stat) + int(effects['permanent_stat'])
+        setattr(player, stat, new_value)
+        await session.commit()
+        return ConsumeResult(PotionStatus.OK, 0, max_hp, stat=stat, stat_value=new_value)
+
     healed = 0
     if 'heal_percent' in effects:
         heal = round(max_hp * effects['heal_percent'] / 100)

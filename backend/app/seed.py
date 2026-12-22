@@ -21,8 +21,13 @@ ITEMS = [
     {'key': 'body_t1', 'name': 'Тканевое одеяние', 'type': 'armor_body', 'tier': 1, 'effects': {'armor': 3}},
     {'key': 'body_t2', 'name': 'Чешуйчатый доспех', 'type': 'armor_body', 'tier': 2, 'effects': {'armor': 8}},
     {'key': 'potion_hp', 'name': 'Зелье лечения', 'type': 'consumable', 'tier': 1, 'stackable': True, 'effects': {'heal_percent': 100}},
-    {'key': 'food_bread', 'name': 'Хлеб', 'type': 'food', 'tier': 1, 'stackable': True, 'effects': {'satiety': 100}},
-    {'key': 'artifact_stat', 'name': 'Артефакт', 'type': 'artifact', 'tier': 1, 'stackable': True, 'effects': {'stat_bonus': 1}},
+    {'key': 'perennial_seed', 'name': 'Многолетнее семечко', 'type': 'material', 'tier': 1, 'rarity': 'uncommon',
+     'stackable': True, 'effects': {}, 'description': 'Кристалл-семя многолетнего растения. Пригодится для ростка.'},
+    {'key': 'beast_core', 'name': 'Ядро зверя', 'type': 'material', 'tier': 1, 'rarity': 'common',
+     'stackable': True, 'effects': {}, 'description': 'Ядро демонического зверя. Собирают для алхимии.'},
+    {'key': 'heavenly_core', 'name': 'Небесное ядро', 'type': 'consumable', 'tier': 2, 'rarity': 'epic',
+     'stackable': True, 'effects': {'permanent_stat': 1},
+     'description': 'Съешь, чтобы навсегда получить +1 к одной характеристике на выбор: сила, ловкость, выносливость, удача или точность.'},
 ]
 
 SKILLS = [
@@ -38,6 +43,23 @@ SKILLS = [
     {'key': 'luck_bonus', 'name': 'Судьба', 'slot_type': 'passive', 'effects': {'luck_bonus': 2}},
     {'key': 'armor_bonus', 'name': 'Железная Кожа', 'slot_type': 'passive', 'effects': {'armor_bonus': 3}},
 ]
+
+
+LEGACY_ITEM_KEYS = {
+    'food_bread': 'perennial_seed',
+    'artifact_stat': 'heavenly_core',
+}
+
+
+async def _migrate_legacy_item_keys(session):
+    '''Перенести старые ключи предметов на новые, сохранив item.id и запасы игроков.'''
+    for old_key, new_key in LEGACY_ITEM_KEYS.items():
+        old = (await session.execute(select(Item).where(Item.key == old_key))).scalar_one_or_none()
+        if old is None:
+            continue
+        exists = (await session.execute(select(Item).where(Item.key == new_key))).scalar_one_or_none()
+        if exists is None:
+            old.key = new_key
 
 
 async def _upsert(session, model, rows):
@@ -59,6 +81,7 @@ async def _upsert(session, model, rows):
 
 async def seed():
     async with async_session() as session:
+        await _migrate_legacy_item_keys(session)
         await _upsert(session, Archetype, ARCHETYPES)
         await _upsert(session, Item, ITEMS)
         await _upsert(session, Skill, SKILLS)

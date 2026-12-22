@@ -1,5 +1,5 @@
 from app import seed
-from app.domain import events
+from app.domain import events, game
 
 
 def test_archetypes_are_mapped_to_xianxia_beasts():
@@ -17,6 +17,25 @@ def test_equipment_names_are_mapped():
     assert names['sword_t2'] == 'Стальной меч'
     assert names['body_t1'] == 'Тканевое одеяние'
     assert names['body_t2'] == 'Чешуйчатый доспех'
+
+
+def test_food_and_artifact_are_replaced_by_seed_and_cores():
+    items = {i['key']: i for i in seed.ITEMS}
+    assert 'food_bread' not in items
+    assert 'artifact_stat' not in items
+    assert items['perennial_seed']['name'] == 'Многолетнее семечко'
+    assert items['perennial_seed']['type'] == 'material'
+    assert items['beast_core']['name'] == 'Ядро зверя'
+    assert items['heavenly_core']['name'] == 'Небесное ядро'
+    assert items['heavenly_core']['type'] == 'consumable'
+    assert items['heavenly_core']['effects'] == {'permanent_stat': 1}
+    assert game.GUARDIAN_BONUS_LOOT == 'heavenly_core'
+    old_keys = {'food_bread', 'artifact_stat'}
+    for table in game.LOOT_TABLES.values():
+        assert old_keys.isdisjoint({key for key, _ in table})
+    assert any(key == 'beast_core' for key, _ in game.LOOT_TABLES['brute'])
+    assert any(key == 'beast_core' for key, _ in game.LOOT_TABLES['runner'])
+    assert any(key == 'beast_core' for key, _ in game.LOOT_TABLES['shooter'])
 
 
 def test_skill_names_are_mapped():

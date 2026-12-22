@@ -35,3 +35,12 @@ class PotionStatus(StrEnum):
     ALREADY_USED = 'already_used'
     NO_ITEM = 'no_item'
     NO_PLAYER = 'no_player'
+    NEED_STAT_CHOICE = 'need_stat_choice'
+    INVALID_STAT = 'invalid_stat'
+
+
+class SmeltStatus(StrEnum):
+    OK = 'ok'
+    NOT_ENOUGH_CORES = 'not_enough_cores'
+    INVENTORY_FULL = 'inventory_full'
+    NO_RECIPE = 'no_recipe'
