@@ -6,7 +6,7 @@ from app.infrastructure.redis import redis_client
 
 
 def make_monster() -> Combatant:
-    return Combatant(name='Громила', hp=40, max_hp=40, damage=6.0,
+    return Combatant(name='Каменный страж', hp=40, max_hp=40, damage=6.0,
                      accuracy=5.0, agility=5.0, armor=3.0)
 
 
@@ -16,7 +16,7 @@ def test_save_and_get():
         await repo.save(999, make_monster())
         monster = await repo.get(999)
         assert monster is not None
-        assert monster.name == 'Громила'
+        assert monster.name == 'Каменный страж'
         assert monster.hp == 40
         await repo.delete(999)
         assert await repo.get(999) is None

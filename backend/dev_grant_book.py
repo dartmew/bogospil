@@ -15,7 +15,7 @@ async def main():
         book = (await session.execute(select(Item).where(Item.key == 'book_power_strike'))).scalar_one()
         session.add(InventoryItem(player_id=player.id, item_id=book.id, quantity=1))
         await session.commit()
-    print('Книга «Сильный удар» выдана.')
+    print(f'Выдано: {book.name}')
 
 
 asyncio.run(main())

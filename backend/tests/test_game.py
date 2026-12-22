@@ -34,13 +34,13 @@ def make_stats() -> PlayerStats:
 
 
 def make_monster():
-    m = Monster(name='Громила', floor=1, hp=40, max_hp=40, damage=6.0,
+    m = Monster(name='Каменный страж', floor=1, hp=40, max_hp=40, damage=6.0,
                 armor=3.0, agility=5.0, accuracy=5.0)
     return monster_to_combatant(m)
 
 
 def make_archetype() -> Archetype:
-    return Archetype(key='brute', name='Громила', hp_mod=1.5, damage_mod=1.3,
+    return Archetype(key='brute', name='Каменный страж', hp_mod=1.5, damage_mod=1.3,
                      armor_mod=1.5, agility_mod=0.6, accuracy_mod=1.0)
 
 
@@ -98,7 +98,7 @@ def test_resolve_labyrinth_trap():
 def test_start_battle_generates_monster():
     archetype = make_archetype()
     monster = game.start_battle(1, [archetype], FakeRng())
-    assert monster.name == 'Громила'
+    assert monster.name == 'Каменный страж'
     assert monster.hp > 0
     assert monster.max_hp == monster.hp
 
