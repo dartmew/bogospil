@@ -1,4 +1,4 @@
-"""Баланс-модель power = DPS x HPS (Богошпиль): 3 билда + броня/пробивание + честный hit.
+"""Баланс-модель power = DPS x HPS (Башня Сокровенных Небес): 3 билда + броня/пробивание + честный hit.
 Запуск: python _build_balance_model.py"""
 
 from openpyxl import Workbook
@@ -8,7 +8,7 @@ wb = Workbook()
 ws = wb.active
 ws.title = "Модель"
 
-ws["A1"] = "Баланс-модель: power = DPS × HPS  (Богошпиль)"
+ws["A1"] = "Баланс-модель: power = DPS × HPS  (Башня Сокровенных Небес)"
 ws["A1"].font = Font(bold=True, size=14)
 ws["A2"] = "Урон монстра/Хранителя — за попытку (до учёта шанса попадания)."
 ws["A2"].font = Font(italic=True, size=9, color="808080")
