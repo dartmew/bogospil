@@ -20,13 +20,13 @@ class FakeRng:
 
 
 def make_monster() -> Monster:
-    return Monster(name='Громила', floor=1, hp=40, max_hp=40, damage=6.0,
+    return Monster(name='Каменный страж', floor=1, hp=40, max_hp=40, damage=6.0,
                    armor=3.0, agility=5.0, accuracy=5.0)
 
 
 def test_monster_to_combatant():
     c = engine.monster_to_combatant(make_monster())
-    assert c.name == 'Громила'
+    assert c.name == 'Каменный страж'
     assert c.hp == 40
     assert c.penetration == 0.0
 

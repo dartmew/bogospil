@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Spinner } from '@vkontakte/vkui';
 import { buyShopItem, fetchShopCatalog } from '../api';
 import type { ShopItemOut } from '../api';
+import { ItemIcon } from '../components/ItemIcon';
 
 export default function Shop({ gold, onChanged }: { gold: number; onChanged: () => void }) {
   const [items, setItems] = useState<ShopItemOut[]>([]);
@@ -36,7 +37,10 @@ export default function Shop({ gold, onChanged }: { gold: number; onChanged: () 
       {items.map((it) => (
         <div key={it.item.id} style={{ background: 'var(--vkui--color_background_secondary)', borderRadius: 12, padding: 12, marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div>🧪 {it.item.name}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ItemIcon item={it.item} size={40} />
+              {it.item.name}
+            </div>
             <div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>{it.item.description || 'Нет описания'}</div>
           </div>
           <Button size="s" onClick={() => buy(it)}>Купить {it.price} 🪙</Button>

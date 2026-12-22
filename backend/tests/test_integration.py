@@ -1,7 +1,9 @@
 import asyncio
+import random
 
 from sqlalchemy import select
 
+from app.application.alchemy import smelt_beast_cores
 from app.application.combat import do_attack, start_battle_from_event
 from app.application.combat_stats import to_combat_stats
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
@@ -89,15 +91,37 @@ def test_inventory_add_stack_and_remove(db_ready):
     async def scenario():
         player = await get_or_create_player(TEST_VK_ID)
         async with async_session() as session:
-            bread = await _item_by_key(session, 'food_bread')
-            assert await add_item_to_inventory(session, player.id, bread) is True
-            assert await add_item_to_inventory(session, player.id, bread) is True  # стек
+            seed = await _item_by_key(session, 'perennial_seed')
+            assert await add_item_to_inventory(session, player.id, seed) is True
+            assert await add_item_to_inventory(session, player.id, seed) is True  # стек
             await session.commit()
 
-            assert await remove_item_from_inventory(session, player.id, bread.id) is True
-            assert await remove_item_from_inventory(session, player.id, bread.id) is True
-            assert await remove_item_from_inventory(session, player.id, bread.id) is False  # больше нет
+            assert await remove_item_from_inventory(session, player.id, seed.id) is True
+            assert await remove_item_from_inventory(session, player.id, seed.id) is True
+            assert await remove_item_from_inventory(session, player.id, seed.id) is False  # больше нет
             await session.commit()
+    run_test(scenario)
+
+
+def test_smelt_beast_cores_success_and_failure(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            core = await _item_by_key(session, 'beast_core')
+            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=100))
+            await session.commit()
+
+        failed = await smelt_beast_cores(TEST_VK_ID, rng=random.Random(0))   # 0.844 → провал
+        assert failed.success is False
+        assert failed.returned == 40
+        assert failed.remaining_cores == 90
+
+        ok = await smelt_beast_cores(TEST_VK_ID, rng=random.Random(1))       # 0.134 → успех
+        assert ok.success is True
+        assert ok.gained == 1
+        assert ok.remaining_cores == 40
+        inv = await _inventory(player.id)
+        assert inv.get('heavenly_core', 0) >= 1
     run_test(scenario)
 
 

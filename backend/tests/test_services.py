@@ -93,11 +93,11 @@ def test_passive_bonuses_ignores_unknown_keys():
 
 
 def test_to_domain_archetype_maps_fields():
-    orm = SimpleNamespace(key='brute', name='Громила', hp_mod=1.5, damage_mod=1.3,
+    orm = SimpleNamespace(key='brute', name='Каменный страж', hp_mod=1.5, damage_mod=1.3,
                           armor_mod=1.5, agility_mod=0.6, accuracy_mod=1.0)
     a = to_domain_archetype(orm)
     assert a.key == 'brute'
-    assert a.name == 'Громила'
+    assert a.name == 'Каменный страж'
     assert a.hp_mod == 1.5
     assert a.damage_mod == 1.3
     assert a.armor_mod == 1.5

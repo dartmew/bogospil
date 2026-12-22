@@ -98,21 +98,26 @@ def action_delay(satiety: int) -> int:
 
 LOOT_TABLES = {
     'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10),
+                ('beast_core', 10), ('herb_blood_root', 8), ('moon_dew', 4),
                 ('book_strength_bonus', 5), ('book_toughness', 5)],
-    'runner':  [('potion_hp', 30), ('food_bread', 40), ('artifact_stat', 15), ('sword_t1', 15),
+    'runner':  [('potion_hp', 30), ('perennial_seed', 40), ('beast_core', 15), ('sword_t1', 15),
+                ('meat', 25), ('herb_spirit_grass', 10),
                 ('book_agility_bonus', 5), ('book_luck_bonus', 5)],
-    'shooter': [('artifact_stat', 30), ('potion_hp', 30), ('food_bread', 20), ('body_t1', 20),
+    'shooter': [('beast_core', 30), ('potion_hp', 30), ('perennial_seed', 20), ('body_t1', 20),
+                ('meat', 10), ('herb_moonflower', 10), ('moon_dew', 5),
                 ('book_accuracy_bonus', 5), ('book_armor_bonus', 5)],
-    'guardian': [('sword_t2', 25), ('body_t2', 25), ('artifact_stat', 25), ('potion_hp', 25),
+    'guardian': [('sword_t2', 25), ('body_t2', 25), ('potion_hp', 25), ('potion_hp_t2', 15), ('antidote', 10),
                  ('book_power_strike', 10), ('book_fireball', 10), ('book_quick_stab', 10)],
 }
 
 ITEM_TIERS = {
-    'potion_hp': 1, 'food_bread': 1, 'sword_t1': 1, 'body_t1': 1, 'artifact_stat': 1,
-    'sword_t2': 2, 'body_t2': 2,
+    'potion_hp': 1, 'antidote': 1, 'perennial_seed': 1, 'beast_core': 1, 'sword_t1': 1, 'body_t1': 1,
+    'meat': 1, 'herb_spirit_grass': 1, 'herb_blood_root': 1, 'herb_moonflower': 1, 'moon_dew': 1,
+    'sword_t2': 2, 'body_t2': 2, 'heavenly_core': 2, 'potion_hp_t2': 2,
 }
 
 LOOT_CHANCE = 0.4
+GUARDIAN_BONUS_LOOT = 'heavenly_core'
 
 
 def roll_loot(archetype_key: str, floor: int, guardian: bool = False, rng: random.Random | None = None) -> str | None:

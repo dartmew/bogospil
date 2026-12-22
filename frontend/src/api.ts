@@ -143,8 +143,25 @@ export async function removeBook(slotType: string, slotIndex: number): Promise<v
   await fetch(withLaunch(`/players/skills/${slotType}/${slotIndex}/remove`), { method: 'POST' });
 }
 
-export async function useItem(itemId: number): Promise<void> {
-  await fetch(withLaunch(`/players/inventory/${itemId}/use`), { method: 'POST' });
+export async function useItem(itemId: number, stat?: string): Promise<void> {
+  const query = stat ? `?stat=${encodeURIComponent(stat)}` : '';
+  const res = await fetch(withLaunch(`/players/inventory/${itemId}/use${query}`), { method: 'POST' });
+  if (!res.ok) throw new Error('Use failed');
+}
+
+export interface SmeltResult {
+  status: string;
+  success: boolean;
+  consumed: number;
+  returned: number;
+  gained: number;
+  remaining_cores: number;
+}
+
+export async function smeltBeastCores(): Promise<SmeltResult> {
+  const res = await fetch(withLaunch('/players/alchemy/smelt-core'), { method: 'POST' });
+  if (!res.ok) throw new Error('Smelt failed');
+  return res.json();
 }
 
 export interface ShopItemOut {

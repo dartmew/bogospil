@@ -3,6 +3,7 @@ import asyncio
 import httpx
 from sqlalchemy import select
 
+from app.application.inventory import add_item_to_inventory
 from app.application.players import get_or_create_player
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.battle_repository import BattleRepository
@@ -177,6 +178,30 @@ def test_use_potion(db_ready):
             qty_after = next(i['quantity'] for i in after.json()['inventory']
                              if i['item']['key'] == 'potion_hp')
             assert qty_after == qty_before - 1
+    run_test(scenario)
+
+
+def test_use_heavenly_core_requires_stat_choice(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            core = (await session.execute(select(Item).where(Item.key == 'heavenly_core'))).scalar_one()
+            assert await add_item_to_inventory(session, player.id, core) is True
+            await session.commit()
+        core_id = await _item_id('heavenly_core')
+        async with _client() as c:
+            r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 400
+            r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID, 'stat': 'charisma'})
+            assert r.status_code == 400
+            r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID, 'stat': 'strength'})
+            assert r.status_code == 200
+            assert r.json()['stat'] == 'strength'
+            assert r.json()['stat_value'] == 6
+            r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+            assert r.json()['strength'] == 6
+            inv = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
+            assert all(i['item']['key'] != 'heavenly_core' for i in inv.json()['inventory'])
     run_test(scenario)
 
 
