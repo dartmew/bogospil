@@ -1,0 +1,57 @@
+import type { ItemOut } from '../api';
+
+const ITEM_ICON_KEYS = new Set([
+  'sword_t1', 'sword_t2', 'body_t1', 'body_t2', 'potion_hp', 'potion_hp_t2', 'antidote',
+  'beast_core', 'heavenly_core', 'meat', 'perennial_seed',
+  'herb_spirit_grass', 'herb_blood_root', 'herb_moonflower', 'moon_dew',
+  'book_active', 'book_passive', 'book_page_active', 'book_page_passive',
+]);
+
+const TYPE_FALLBACK_ICONS: Record<string, string> = {
+  weapon: '⚔️', armor_head: '🪖', armor_body: '🥋', armor_legs: '👖',
+  armor_feet: '🥾', armor_hands: '🧤', necklace: '📿', ring: '💍',
+  consumable: '🧪', artifact: '✨', book: '📕', material: '📦',
+};
+
+function bookIconKey(slotType: string | null | undefined): string | null {
+  if (slotType === 'active') return 'book_active';
+  if (slotType === 'passive') return 'book_passive';
+  return null;
+}
+
+interface ItemIconProps {
+  item?: ItemOut | null;
+  iconKey?: string | null;
+  bookSlotType?: string | null;
+  size?: number;
+}
+
+export function ItemIcon({ item, iconKey, bookSlotType = null, size = 32 }: ItemIconProps) {
+  let key = iconKey ?? null;
+  if (!key && item) {
+    key = item.type === 'book' ? bookIconKey(bookSlotType) : (ITEM_ICON_KEYS.has(item.key) ? item.key : null);
+  }
+
+  if (key) {
+    return (
+      <img
+        src={`${import.meta.env.BASE_URL}items/${key}.png`}
+        alt=""
+        width={size}
+        height={size}
+        style={{ width: size, height: size, objectFit: 'contain', verticalAlign: 'middle', flexShrink: 0 }}
+      />
+    );
+  }
+
+  if (!item) return null;
+  const fallback = item.type === 'book'
+    ? (bookSlotType === 'passive' ? '📗' : '📕')
+    : (TYPE_FALLBACK_ICONS[item.type] ?? '📦');
+
+  return (
+    <span aria-hidden="true" style={{ fontSize: size * 0.8, lineHeight: 1, verticalAlign: 'middle' }}>
+      {fallback}
+    </span>
+  );
+}

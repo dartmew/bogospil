@@ -1,17 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Alert, Spinner } from '@vkontakte/vkui';
-import { dropItem, equipItem, fetchInventory, fetchSkillCatalog, fetchSkills, insertBook, removeBook, sellItem, unequipItem, useItem } from '../api';
+import { dropItem, equipItem, fetchInventory, fetchSkillCatalog, fetchSkills, insertBook, removeBook, sellItem, smeltBeastCores as smeltBeastCoresRequest, unequipItem, useItem as consumeItemRequest } from '../api';
 import type { EquipmentOut, InventoryItemOut, ItemOut, SkillOut, SkillSlotOut } from '../api';
+import { ItemIcon } from '../components/ItemIcon';
 
 const SLOT_NAMES: Record<string, string> = {
   weapon: 'Оружие', head: 'Голова', body: 'Тело', legs: 'Ноги',
   feet: 'Обувь', hands: 'Руки', necklace: 'Ожерелье', ring1: 'Кольцо', ring2: 'Кольцо',
-};
-
-const ITEM_ICONS: Record<string, string> = {
-  weapon: '⚔️', armor_head: '🪖', armor_body: '🥋', armor_legs: '👖',
-  armor_feet: '🥾', armor_hands: '🧤', necklace: '📿', ring: '💍',
-  consumable: '🧪', artifact: '✨', book: '📕',
 };
 
 const TYPE_TO_SLOT: Record<string, string> = {
@@ -25,6 +20,14 @@ const SLOT_TO_TYPE: Record<string, string> = {
 };
 
 const SLOT_ORDER = ['head', 'necklace', 'body', 'hands', 'ring1', 'ring2', 'weapon', 'legs', 'feet'];
+
+const PERMANENT_STAT_OPTIONS = [
+  ['strength', 'Сила'],
+  ['agility', 'Ловкость'],
+  ['endurance', 'Выносливость'],
+  ['luck', 'Удача'],
+  ['accuracy', 'Точность'],
+] as const;
 
 const boxStyle = { background: 'var(--vkui--color_background_secondary)', borderRadius: 12, padding: 12 } as const;
 const labelStyle = { color: 'var(--vkui--color_text_secondary)', fontSize: 13 } as const;
@@ -42,6 +45,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [skillSheet, setSkillSheet] = useState<SkillSheetState>(null);
   const [equipSheet, setEquipSheet] = useState<EquipSheetState>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = async () => {
     const [inv, sk, cat] = await Promise.all([fetchInventory(), fetchSkills(), fetchSkillCatalog()]);
@@ -93,9 +97,9 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     onChanged();
   };
 
-  const use = async (s: SheetState) => {
+  const consumeInventoryItem = async (s: SheetState, stat?: string) => {
     if (!s) return;
-    await useItem(s.item.id);
+    await consumeItemRequest(s.item.id, stat);
     setSheet(null);
     await load();
     onChanged();
@@ -117,6 +121,22 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     onChanged();
   };
 
+  const beastCoresCount = inventory.find((inv) => inv.item.key === 'beast_core')?.quantity ?? 0;
+
+  const smeltBeastCores = async () => {
+    try {
+      const r = await smeltBeastCoresRequest();
+      setNotice(r.success
+        ? '🔥 Алхимическая печь: успех! Получено Небесное ядро.'
+        : `🔥 Алхимическая печь: неудача. Потеряно ${r.consumed - r.returned} Ядер зверя.`);
+      setSheet(null);
+      await load();
+      onChanged();
+    } catch {
+      setNotice('Алхимическая печь: не хватает Ядер зверя или инвентарь полон.');
+    }
+  };
+
   const equipToSlot = async (slot: string, itemId: number) => {
     await equipItem(slot, itemId);
     setEquipSheet(null);
@@ -136,13 +156,6 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     await load();
   };
 
-  const itemIcon = (item: ItemOut): string => {
-    if (item.type === 'book') {
-      return bookSlotType(item) === 'active' ? '📕' : '📗';
-    }
-    return ITEM_ICONS[item.type] ?? '📦';
-  };
-
   if (!loaded) return <Spinner size="l" style={{ margin: '40px auto' }} />;
 
   return (
@@ -154,7 +167,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
           {inventory.map((inv) => (
             <div key={inv.id} style={{ marginBottom: 4, cursor: 'pointer' }}
                  onClick={() => setSheet({ item: inv.item, source: 'inventory' })}>
-              {itemIcon(inv.item)} {inv.item.name}{' '}
+              <ItemIcon item={inv.item} bookSlotType={bookSlotType(inv.item)} size={34} /> {inv.item.name}{' '}
               {inv.quantity > 1 && <span style={labelStyle}>×{inv.quantity}</span>}
             </div>
           ))}
@@ -168,7 +181,13 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
               <div key={eq.slot} style={{ marginBottom: 4, cursor: 'pointer' }}
                    onClick={() => setEquipSheet({ slot: eq.slot, item: eq.item })}>
                 {SLOT_NAMES[eq.slot] ?? eq.slot}:{' '}
-                <span style={labelStyle}>{eq.item ? `${ITEM_ICONS[eq.item.type] ?? '📦'} ${eq.item.name}` : '—'}</span>
+                <span style={labelStyle}>
+                  {eq.item ? (
+                    <>
+                      <ItemIcon item={eq.item} bookSlotType={bookSlotType(eq.item)} size={28} /> {eq.item.name}
+                    </>
+                  ) : '—'}
+                </span>
               </div>
             ))}
           <div style={{ fontWeight: 600, margin: '8px 0' }}>Навыки</div>
@@ -176,22 +195,50 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
             <div key={`${s.slot_type}-${s.slot_index}`} style={{ marginBottom: 4, cursor: 'pointer' }}
                  onClick={() => setSkillSheet({ slotType: s.slot_type, slotIndex: s.slot_index, skill: s.skill })}>
               {s.slot_type === 'active' ? 'Акт.' : 'Пас.'} {s.slot_index + 1}:{' '}
-              <span style={labelStyle}>{s.skill ? `${s.slot_type === 'active' ? '📕' : '📗'} ${s.skill.name}` : '—'}</span>
+              <span style={labelStyle}>
+                {s.skill ? (
+                  <>
+                    <ItemIcon iconKey={s.slot_type === 'active' ? 'book_active' : 'book_passive'} size={28} /> {s.skill.name}
+                  </>
+                ) : '—'}
+              </span>
             </div>
           ))}
         </div>
       </div>
+
+      {notice && (
+        <div style={{ margin: '8px 16px 0', padding: '8px 12px', borderRadius: 8, background: 'var(--vkui--color_background_secondary)' }}>
+          {notice}
+        </div>
+      )}
 
       {sheet && (
         <Alert
           usePortal
           actionsLayout="vertical"
           actionsAlign="center"
-          title={`${itemIcon(sheet.item)} ${sheet.item.name}`}
+          title={(
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <ItemIcon item={sheet.item} bookSlotType={bookSlotType(sheet.item)} size={34} />
+              {sheet.item.name}
+            </span>
+          )}
           description={sheet.item.description || 'Нет описания'}
           actions={[
-            ...(sheet.source === 'inventory' && sheet.item.type === 'consumable'
-              ? [{ title: 'Использовать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void use(sheet); args?.close?.(); } }]
+            ...(sheet.source === 'inventory' && sheet.item.effects?.permanent_stat
+              ? PERMANENT_STAT_OPTIONS.map(([stat, label]) => ({
+                  title: `Съесть: ${label} +1`,
+                  mode: 'default' as const,
+                  autoCloseDisabled: true,
+                  action: (args?: { close?: () => void }) => { void consumeInventoryItem(sheet, stat); args?.close?.(); },
+                }))
+              : []),
+            ...(sheet.source === 'inventory' && sheet.item.type === 'consumable' && !sheet.item.effects?.permanent_stat
+              ? [{ title: 'Использовать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void consumeInventoryItem(sheet); args?.close?.(); } }]
+              : []),
+            ...(sheet.source === 'inventory' && sheet.item.key === 'beast_core' && beastCoresCount >= 50
+              ? [{ title: 'Переплавить 50 ядер (шанс 30%)', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void smeltBeastCores(); args?.close?.(); } }]
               : []),
             ...(sheet.source === 'inventory' && (TYPE_TO_SLOT[sheet.item.type] || sheet.item.type === 'book')
               ? [{ title: 'Экипировать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void equip(sheet); args?.close?.(); } }]
@@ -217,7 +264,12 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
           usePortal
           actionsLayout="vertical"
           actionsAlign="center"
-          title={skillSheet.skill ? `${skillSheet.slotType === 'active' ? '📕' : '📗'} ${skillSheet.skill.name}` : `${skillSheet.slotType === 'active' ? 'Активный' : 'Пассивный'} слот ${skillSheet.slotIndex + 1}`}
+          title={skillSheet.skill ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <ItemIcon iconKey={skillSheet.slotType === 'active' ? 'book_active' : 'book_passive'} size={28} />
+              {skillSheet.skill.name}
+            </span>
+          ) : `${skillSheet.slotType === 'active' ? 'Активный' : 'Пассивный'} слот ${skillSheet.slotIndex + 1}`}
           description={skillSheet.skill ? (skillSheet.skill.description || 'Нет описания') : 'Пустой слот'}
           actions={[
             ...(skillSheet.skill
@@ -225,7 +277,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
               : inventory
                   .filter((i) => i.item.type === 'book' && bookSlotType(i.item) === skillSheet.slotType)
                   .map((i) => ({
-                    title: `${skillSheet.slotType === 'active' ? '📕' : '📗'} ${i.item.name}`,
+                    title: i.item.name,
                     mode: 'default' as const,
                     autoCloseDisabled: true,
                     action: (args?: { close?: () => void }) => { void insertSkillBook(skillSheet, i.item.id); args?.close?.(); },
@@ -250,7 +302,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
               : inventory
                   .filter((i) => i.item.type === SLOT_TO_TYPE[equipSheet.slot])
                   .map((i) => ({
-                    title: `${ITEM_ICONS[i.item.type] ?? '📦'} ${i.item.name}`,
+                    title: i.item.name,
                     mode: 'default' as const,
                     autoCloseDisabled: true,
                     action: (args?: { close?: () => void }) => { void equipToSlot(equipSheet.slot, i.item.id); args?.close?.(); },
