@@ -2,6 +2,7 @@ from vkbottle.bot import Message
 
 from app.application import economy, players, progression
 from app.application.statuses import BuyStatus, EatStatus, TraumaStatus
+from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
 from app.adapters.vkbot.helpers import chapel_menu
@@ -26,14 +27,20 @@ async def back_to_city_handler(message: Message) -> None:
         return
     if await blocked_while_battling(message):
         return
-    await message.answer('Ты вернулся в Город — последний оплот людей.', keyboard=city_keyboard())
+    await message.answer(
+        'Ты вернулся в Город — последний оплот людей.',
+        keyboard=city_keyboard(), attachment=location_attachment('city'),
+    )
 
 
 @bot.on.message(text='Таверна')
 async def tavern_handler(message: Message) -> None:
     if await blocked(message):
         return
-    await message.answer('Ты в таверне. Хлеб: полная сытость за 15 золота.', keyboard=tavern_keyboard())
+    await message.answer(
+        'Ты в таверне. Хлеб: полная сытость за 15 золота.',
+        keyboard=tavern_keyboard(), attachment=location_attachment('tavern'),
+    )
 
 
 @bot.on.message(text='Поесть')
@@ -66,7 +73,7 @@ async def guild_handler(message: Message) -> None:
         f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
         f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
         f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐',
-        keyboard=guild_keyboard(),
+        keyboard=guild_keyboard(), attachment=location_attachment('guild'),
     )
 
 
@@ -89,7 +96,7 @@ async def chapel_handler(message: Message) -> None:
         return
     player = await players.get_or_create_player(message.from_id)
     free = await progression.is_trauma_free_available(message.from_id)
-    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard())
+    await message.answer(chapel_menu(player, free), keyboard=chapel_keyboard(), attachment=location_attachment('chapel'))
 
 
 @bot.on.message(text='Снять травмы')

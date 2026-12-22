@@ -6,6 +6,7 @@ from vkbottle.exception_factory.base_exceptions import VKAPIError
 
 from app.application import combat, economy, players, progression
 from app.application.statuses import PotionStatus
+from app.adapters.vkbot.art import monster_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import battle_kb, is_active_skill, send_turn_result
 from app.adapters.vkbot.helpers import battle_status, format_attack, player_status
@@ -155,6 +156,7 @@ async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None
             random_id=random.getrandbits(31),
             message=await battle_status(player, monster),
             keyboard=await battle_kb(vk_id),
+            attachment=monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
         )
     else:
         success, player, monster = await combat.try_sneak(vk_id)
@@ -173,6 +175,7 @@ async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None
                 random_id=random.getrandbits(31),
                 message=f'{monster.name} заметил тебя!\n\n{bs}',
                 keyboard=await battle_kb(vk_id),
+                attachment=monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
             )
 
 

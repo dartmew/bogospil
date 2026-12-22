@@ -1,0 +1,132 @@
+{
+  "locations": {
+    "alchemy_furnace": {
+      "file": "locations/alchemy_furnace_final.png",
+      "attachment": "photo-241476326_457239063"
+    },
+    "ancestors_altar": {
+      "file": "locations/ancestors_altar_final.png",
+      "attachment": "photo-241476326_457239047"
+    },
+    "arena": {
+      "file": "locations/arena_final.png",
+      "attachment": "photo-241476326_457239048"
+    },
+    "city_square": {
+      "file": "locations/city_square_final.png",
+      "attachment": "photo-241476326_457239064"
+    },
+    "city_square_no_people": {
+      "file": "locations/city_square_no_people_final.png",
+      "attachment": "photo-241476326_457239065"
+    },
+    "drunken_phoenix_tavern": {
+      "file": "locations/drunken_phoenix_tavern_final.png",
+      "attachment": "photo-241476326_457239049"
+    },
+    "forge": {
+      "file": "locations/forge_final.png",
+      "attachment": "photo-241476326_457239066"
+    },
+    "merchant_shop": {
+      "file": "locations/merchant_shop_final.png",
+      "attachment": "photo-241476326_457239067"
+    },
+    "sect_hall": {
+      "file": "locations/sect_hall_final.png",
+      "attachment": "photo-241476326_457239068"
+    },
+    "technique_pavilion": {
+      "file": "locations/technique_pavilion_final.png",
+      "attachment": "photo-241476326_457239050"
+    }
+  },
+  "monsters": {
+    "bone_guai": {
+      "file": "monsters/bone_guai_final.png",
+      "attachment": "photo-241476326_457239069"
+    },
+    "ghost_cultivator": {
+      "file": "monsters/ghost_cultivator_final.png",
+      "attachment": "photo-241476326_457239051"
+    },
+    "guardian_armored": {
+      "file": "monsters/guardian_armored_final.png",
+      "attachment": "photo-241476326_457239052"
+    },
+    "nature_lion": {
+      "file": "monsters/nature_lion_final.png",
+      "attachment": "photo-241476326_457239070"
+    },
+    "poison_guai": {
+      "file": "monsters/poison_guai_final.png",
+      "attachment": "photo-241476326_457239071"
+    },
+    "shadow_fox": {
+      "file": "monsters/shadow_fox_final.png",
+      "attachment": "photo-241476326_457239072"
+    },
+    "stone_guardian": {
+      "file": "monsters/stone_guardian_final.png",
+      "attachment": "photo-241476326_457239053"
+    },
+    "wolf_yao_alt": {
+      "file": "monsters/wolf_yao_alt_final.png",
+      "attachment": "photo-241476326_457239054"
+    },
+    "wolf_yao": {
+      "file": "monsters/wolf_yao_final.png",
+      "attachment": "photo-241476326_457239073"
+    }
+  },
+  "events": {
+    "corridor_1": {
+      "file": "events/corridor_1_final.png",
+      "attachment": "photo-241476326_457239055"
+    },
+    "corridor_2": {
+      "file": "events/corridor_2_final.png",
+      "attachment": "photo-241476326_457239074"
+    },
+    "dao_stone": {
+      "file": "events/dao_stone_final.png",
+      "attachment": "photo-241476326_457239046"
+    },
+    "empty_hall_1": {
+      "file": "events/empty_hall_1_final.png",
+      "attachment": "photo-241476326_457239056"
+    },
+    "empty_hall_2": {
+      "file": "events/empty_hall_2_final.png",
+      "attachment": "photo-241476326_457239057"
+    },
+    "jade_chest": {
+      "file": "events/jade_chest_final.png",
+      "attachment": "photo-241476326_457239058"
+    },
+    "mimic_chest": {
+      "file": "events/mimic_chest_final.png",
+      "attachment": "photo-241476326_457239059"
+    },
+    "mimic_chest_giant": {
+      "file": "events/mimic_chest_giant_final.png",
+      "attachment": "photo-241476326_457239075"
+    },
+    "mist_labyrinth": {
+      "file": "events/mist_labyrinth_final.png",
+      "attachment": "photo-241476326_457239060"
+    },
+    "thief_critter": {
+      "file": "events/thief_critter_final.png",
+      "attachment": "photo-241476326_457239061"
+    },
+    "tower_forest_1": {
+      "file": "events/tower_forest_1_final.png",
+      "attachment": "photo-241476326_457239076"
+    },
+    "tower_forest_2": {
+      "file": "events/tower_forest_2_final.png",
+      "attachment": "photo-241476326_457239062"
+    }
+  }
+}

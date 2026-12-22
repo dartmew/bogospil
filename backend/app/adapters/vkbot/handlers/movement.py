@@ -5,6 +5,7 @@ from vkbottle.bot import Message
 from app.application import players, progression
 from app.application.statuses import RestStatus
 from app.domain.game import pick_event
+from app.adapters.vkbot.art import event_attachment, location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import (
     blocked_while_dead, blocked_while_battling, blocked_while_busy,
@@ -22,7 +23,7 @@ async def portal_handler(message: Message) -> None:
     status = await player_status(player)
     await message.answer(
         f'Ты входишь в Башню. За спиной захлопывается дверь.\nЭтаж {player.current_floor}\n\n{status}',
-        keyboard=floor_keyboard(player),
+        keyboard=floor_keyboard(player), attachment=location_attachment('tower', player.current_floor),
     )
 
 
@@ -38,7 +39,10 @@ async def return_to_city_handler(message: Message) -> None:
     player, delay = result
     await message.answer(f'Открытие портала… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
-    await message.answer('Ты вернулся в Город — последний оплот людей.', keyboard=city_keyboard())
+    await message.answer(
+        'Ты вернулся в Город — последний оплот людей.',
+        keyboard=city_keyboard(), attachment=location_attachment('city'),
+    )
 
 
 @bot.on.message(text='Выше')
@@ -63,7 +67,10 @@ async def up_handler(message: Message) -> None:
         text = f'Ты поднялся на этаж {player.current_floor}.\n\n{status}'
     else:
         text = 'Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.'
-    await message.answer(text, keyboard=floor_keyboard(player))
+    await message.answer(
+        text, keyboard=floor_keyboard(player),
+        attachment=location_attachment('tower', player.current_floor) if moved else None,
+    )
 
 
 @bot.on.message(text='Ниже')
@@ -88,7 +95,10 @@ async def down_handler(message: Message) -> None:
         text = f'Ты спустился на этаж {player.current_floor}.\n\n{status}'
     else:
         text = 'Ниже некуда — это первый этаж.'
-    await message.answer(text, keyboard=floor_keyboard(player))
+    await message.answer(
+        text, keyboard=floor_keyboard(player),
+        attachment=location_attachment('tower', player.current_floor) if moved else None,
+    )
 
 
 @bot.on.message(text='Исследовать')
@@ -109,7 +119,10 @@ async def research_handler(message: Message) -> None:
         kb = event_keyboard(event)
     else:
         kb = floor_keyboard(player)
-    await message.answer(event.description, keyboard=kb)
+    await message.answer(
+        event.description, keyboard=kb,
+        attachment=event_attachment(event.key, player.current_floor),
+    )
 
 
 @bot.on.message(text='Отдых')
@@ -127,7 +140,10 @@ async def rest_handler(message: Message) -> None:
     if status == RestStatus.FULL:
         await message.answer('Ты и так полон сил.', keyboard=floor_keyboard(player))
         return
-    await message.answer('Ты устраиваешься у костра и закрываешь глаза…', keyboard=rest_keyboard())
+    await message.answer(
+        'Ты устраиваешься у костра и закрываешь глаза…',
+        keyboard=rest_keyboard(), attachment=location_attachment('tower', player.current_floor),
+    )
     _rest_tasks[message.from_id] = asyncio.create_task(complete_rest_after(message.from_id, delay))
 
 
