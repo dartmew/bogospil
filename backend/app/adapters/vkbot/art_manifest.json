@@ -44,31 +44,31 @@
   "monsters": {
     "bone_guai": {
       "file": "monsters/bone_guai_final.png",
-      "attachment": "photo-241476326_457239069"
+      "attachment": "photo-241476326_457239094"
     },
     "ghost_cultivator": {
       "file": "monsters/ghost_cultivator_final.png",
-      "attachment": "photo-241476326_457239051"
+      "attachment": "photo-241476326_457239095"
     },
     "guardian_armored": {
       "file": "monsters/guardian_armored_final.png",
-      "attachment": "photo-241476326_457239052"
+      "attachment": "photo-241476326_457239096"
     },
     "nature_lion": {
       "file": "monsters/nature_lion_final.png",
-      "attachment": "photo-241476326_457239070"
+      "attachment": "photo-241476326_457239097"
     },
     "poison_guai": {
       "file": "monsters/poison_guai_final.png",
-      "attachment": "photo-241476326_457239071"
+      "attachment": "photo-241476326_457239098"
     },
     "shadow_fox": {
       "file": "monsters/shadow_fox_final.png",
-      "attachment": "photo-241476326_457239072"
+      "attachment": "photo-241476326_457239099"
     },
     "stone_guardian": {
       "file": "monsters/stone_guardian_final.png",
-      "attachment": "photo-241476326_457239053"
+      "attachment": "photo-241476326_457239100"
     },
     "wolf_yao_alt": {
       "file": "monsters/wolf_yao_alt_final.png",
@@ -76,7 +76,7 @@
     },
     "wolf_yao": {
       "file": "monsters/wolf_yao_final.png",
-      "attachment": "photo-241476326_457239073"
+      "attachment": "photo-241476326_457239101"
     }
   },
   "events": {
