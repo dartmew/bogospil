@@ -104,7 +104,7 @@ def main() -> int:
     uploaded = skipped = 0
     failed: list[str] = []
     with httpx.Client(timeout=120) as client:
-        for category in ('locations', 'monsters', 'events'):
+        for category in ('locations', 'monsters', 'events', 'tower'):
             for key, entry in manifest.get(category, {}).items():
                 if entry.get('attachment') and not args.force:
                     skipped += 1

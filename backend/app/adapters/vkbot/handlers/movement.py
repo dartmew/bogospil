@@ -5,7 +5,7 @@ from vkbottle.bot import Message
 from app.application import players, progression
 from app.application.statuses import RestStatus
 from app.domain.game import pick_event
-from app.adapters.vkbot.art import event_attachment, location_attachment
+from app.adapters.vkbot.art import event_attachment, location_attachment, random_tower_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import (
     blocked_while_dead, blocked_while_battling, blocked_while_busy,
@@ -23,7 +23,7 @@ async def portal_handler(message: Message) -> None:
     status = await player_status(player)
     await message.answer(
         f'Ты входишь в Башню. За спиной захлопывается дверь.\nЭтаж {player.current_floor}\n\n{status}',
-        keyboard=floor_keyboard(player), attachment=location_attachment('tower', player.current_floor),
+        keyboard=floor_keyboard(player), attachment=random_tower_attachment(),
     )
 
 
@@ -69,7 +69,7 @@ async def up_handler(message: Message) -> None:
         text = 'Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.'
     await message.answer(
         text, keyboard=floor_keyboard(player),
-        attachment=location_attachment('tower', player.current_floor) if moved else None,
+        attachment=random_tower_attachment() if moved else None,
     )
 
 
@@ -97,7 +97,7 @@ async def down_handler(message: Message) -> None:
         text = 'Ниже некуда — это первый этаж.'
     await message.answer(
         text, keyboard=floor_keyboard(player),
-        attachment=location_attachment('tower', player.current_floor) if moved else None,
+        attachment=random_tower_attachment() if moved else None,
     )
 
 
@@ -142,7 +142,7 @@ async def rest_handler(message: Message) -> None:
         return
     await message.answer(
         'Ты устраиваешься у костра и закрываешь глаза…',
-        keyboard=rest_keyboard(), attachment=location_attachment('tower', player.current_floor),
+        keyboard=rest_keyboard(), attachment=random_tower_attachment(),
     )
     _rest_tasks[message.from_id] = asyncio.create_task(complete_rest_after(message.from_id, delay))
 

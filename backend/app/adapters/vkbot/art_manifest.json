@@ -128,5 +128,55 @@
       "file": "events/tower_forest_2_final.png",
       "attachment": "photo-241476326_457239062"
     }
+  },
+  "tower": {
+    "tower_ancient_grove_20101": {
+      "file": "tower/tower_ancient_grove_20101_final.png",
+      "attachment": "photo-241476326_457239078"
+    },
+    "tower_flower_field_20447": {
+      "file": "tower/tower_flower_field_20447_final.png",
+      "attachment": "photo-241476326_457239079"
+    },
+    "tower_crystal_cavern_20663": {
+      "file": "tower/tower_crystal_cavern_20663_final.png",
+      "attachment": "photo-241476326_457239080"
+    },
+    "tower_mist_lake_20883": {
+      "file": "tower/tower_mist_lake_20883_final.png",
+      "attachment": "photo-241476326_457239081"
+    },
+    "tower_ice_cavern_30101": {
+      "file": "tower/tower_ice_cavern_30101_final.png",
+      "attachment": "photo-241476326_457239082"
+    },
+    "tower_ice_cavern_30223": {
+      "file": "tower/tower_ice_cavern_30223_final.png",
+      "attachment": "photo-241476326_457239083"
+    },
+    "tower_lava_cavern_30331": {
+      "file": "tower/tower_lava_cavern_30331_final.png",
+      "attachment": "photo-241476326_457239084"
+    },
+    "tower_lava_cavern_30443": {
+      "file": "tower/tower_lava_cavern_30443_final.png",
+      "attachment": "photo-241476326_457239085"
+    },
+    "tower_root_cavern_30557": {
+      "file": "tower/tower_root_cavern_30557_final.png",
+      "attachment": "photo-241476326_457239086"
+    },
+    "tower_root_cavern_30667": {
+      "file": "tower/tower_root_cavern_30667_final.png",
+      "attachment": "photo-241476326_457239087"
+    },
+    "tower_waterfall_cavern_30773": {
+      "file": "tower/tower_waterfall_cavern_30773_final.png",
+      "attachment": "photo-241476326_457239088"
+    },
+    "tower_waterfall_cavern_30889": {
+      "file": "tower/tower_waterfall_cavern_30889_final.png",
+      "attachment": "photo-241476326_457239089"
+    }
   }
 }

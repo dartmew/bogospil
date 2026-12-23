@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 
 
@@ -13,7 +14,7 @@ def load_art_manifest() -> dict:
 
 _MANIFEST = load_art_manifest()
 _ATTACHMENTS: dict[str, str] = {}
-for _category in ('locations', 'monsters', 'events'):
+for _category in ('locations', 'monsters', 'events', 'tower'):
     for _key, _entry in _MANIFEST.get(_category, {}).items():
         if _entry.get('attachment'):
             _ATTACHMENTS[_key] = _entry['attachment']
@@ -33,7 +34,6 @@ LOCATION_ART = {
     'tavern': ('drunken_phoenix_tavern',),
     'guild': ('guild_hall',),
     'chapel': ('ancestors_altar',),
-    'tower': ('corridor_1', 'corridor_2'),
     # Локации ниже пока не имеют собственных экранов в боте,
     # но их attachment уже готовы для будущих обработчиков.
     'alchemy_furnace': ('alchemy_furnace',),
@@ -42,6 +42,21 @@ LOCATION_ART = {
     'technique_pavilion': ('technique_pavilion',),
     'arena': ('arena',),
 }
+
+TOWER_ART = (
+    'tower_ancient_grove_20101',
+    'tower_flower_field_20447',
+    'tower_crystal_cavern_20663',
+    'tower_mist_lake_20883',
+    'tower_ice_cavern_30101',
+    'tower_ice_cavern_30223',
+    'tower_lava_cavern_30331',
+    'tower_lava_cavern_30443',
+    'tower_root_cavern_30557',
+    'tower_root_cavern_30667',
+    'tower_waterfall_cavern_30773',
+    'tower_waterfall_cavern_30889',
+)
 
 MONSTER_ART = {
     'brute': ('stone_guardian',),
@@ -69,6 +84,12 @@ def event_attachment(event_key: str, floor: int = 1) -> str | None:
 
 def location_attachment(location: str, floor: int = 1) -> str | None:
     return _pick_variant(LOCATION_ART.get(location, ()), floor)
+
+
+def random_tower_attachment(rng: random.Random | None = None) -> str | None:
+    '''Случайный фон Башни из выбранного набора (каждый показ — новый выбор).'''
+    rng = rng or random.Random()
+    return art_attachment(rng.choice(TOWER_ART))
 
 
 def monster_attachment(is_guardian: bool, archetype_key: str, floor: int = 1) -> str | None:

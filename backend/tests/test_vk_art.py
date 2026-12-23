@@ -1,3 +1,4 @@
+import random
 import re
 
 from app.adapters.vkbot import art
@@ -6,8 +7,8 @@ from app.domain.events import ALL_EVENTS
 
 def test_every_manifest_entry_has_vk_attachment():
     manifest = art.load_art_manifest()
-    assert set(manifest) == {'locations', 'monsters', 'events'}
-    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events')] == [10, 9, 12]
+    assert set(manifest) == {'locations', 'monsters', 'events', 'tower'}
+    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events', 'tower')] == [10, 9, 12, 12]
     attachments = []
     for category in manifest.values():
         for entry in category.values():
@@ -36,13 +37,13 @@ def test_every_monster_archetype_and_guardian_have_art():
     assert art.monster_attachment(False, 'unknown', 1) is None
 
 
-def test_locations_and_tower_variants_have_art():
+def test_locations_have_art():
     for location in (
-        'city', 'tavern', 'guild', 'chapel', 'tower',
+        'city', 'tavern', 'guild', 'chapel',
         'alchemy_furnace', 'forge', 'merchant_shop', 'technique_pavilion', 'arena',
     ):
         assert art.location_attachment(location, 1)
-    assert art.location_attachment('tower', 1) != art.location_attachment('tower', 2)
+    assert art.location_attachment('tower') is None
     assert art.location_attachment('unknown') is None
 
     referenced = [key for keys in art.EVENT_ART.values() for key in keys]
@@ -50,3 +51,14 @@ def test_locations_and_tower_variants_have_art():
     referenced += [key for keys in art.LOCATION_ART.values() for key in keys]
     for key in referenced:
         assert art.art_attachment(key), f'Нет attachment для {key}'
+
+
+def test_tower_backgrounds_are_random_and_all_available():
+    assert len(art.TOWER_ART) == 12
+    assert len(set(art.TOWER_ART)) == 12
+    available = {art.art_attachment(key) for key in art.TOWER_ART}
+    assert None not in available
+    assert len(available) == 12
+    picks = {art.random_tower_attachment(random.Random(seed)) for seed in range(30)}
+    assert picks <= available
+    assert len(picks) > 1
