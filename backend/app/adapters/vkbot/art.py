@@ -22,7 +22,7 @@ for _category in ('locations', 'monsters', 'events', 'tower'):
 
 EVENT_ART = {
     'empty': ('empty_hall_1', 'empty_hall_2'),
-    'attack': ('tower_forest_1', 'tower_forest_2'),
+    'attack': ('ambush',),
     'chest': ('jade_chest',),
     'thief': ('thief_critter',),
     'labyrinth': ('mist_labyrinth',),

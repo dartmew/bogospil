@@ -120,13 +120,9 @@
       "file": "events/thief_critter_final.png",
       "attachment": "photo-241476326_457239090"
     },
-    "tower_forest_1": {
-      "file": "events/tower_forest_1_final.png",
-      "attachment": "photo-241476326_457239076"
-    },
-    "tower_forest_2": {
-      "file": "events/tower_forest_2_final.png",
-      "attachment": "photo-241476326_457239062"
+    "ambush": {
+      "file": "events/ambush_final.png",
+      "attachment": "photo-241476326_457239092"
     }
   },
   "tower": {

@@ -8,7 +8,7 @@ from app.domain.events import ALL_EVENTS
 def test_every_manifest_entry_has_vk_attachment():
     manifest = art.load_art_manifest()
     assert set(manifest) == {'locations', 'monsters', 'events', 'tower'}
-    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events', 'tower')] == [10, 9, 12, 12]
+    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events', 'tower')] == [10, 9, 11, 12]
     attachments = []
     for category in manifest.values():
         for entry in category.values():
@@ -23,7 +23,7 @@ def test_all_events_have_art_for_both_variants():
     for event in ALL_EVENTS:
         for floor in (1, 2):
             assert art.event_attachment(event.key, floor)
-    assert art.event_attachment('attack', 1) != art.event_attachment('attack', 2)
+    assert art.event_attachment('attack', 1) == art.event_attachment('attack', 2)
     assert art.event_attachment('empty', 1) != art.event_attachment('empty', 2)
     assert art.event_attachment('unknown') is None
 
