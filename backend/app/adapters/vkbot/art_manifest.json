@@ -32,13 +32,13 @@
       "file": "locations/merchant_shop_final.png",
       "attachment": "photo-241476326_457239067"
     },
-    "sect_hall": {
-      "file": "locations/sect_hall_final.png",
-      "attachment": "photo-241476326_457239068"
-    },
     "technique_pavilion": {
       "file": "locations/technique_pavilion_final.png",
       "attachment": "photo-241476326_457239050"
+    },
+    "guild_hall": {
+      "file": "locations/guild_hall_final.png",
+      "attachment": "photo-241476326_457239077"
     }
   },
   "monsters": {

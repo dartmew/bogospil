@@ -31,7 +31,7 @@ EVENT_ART = {
 LOCATION_ART = {
     'city': ('city_square',),
     'tavern': ('drunken_phoenix_tavern',),
-    'guild': ('sect_hall',),
+    'guild': ('guild_hall',),
     'chapel': ('ancestors_altar',),
     'tower': ('corridor_1', 'corridor_2'),
     # Локации ниже пока не имеют собственных экранов в боте,
