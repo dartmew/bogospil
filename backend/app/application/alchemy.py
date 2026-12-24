@@ -27,6 +27,18 @@ class SmeltResult(NamedTuple):
     player: Player
 
 
+async def get_beast_core_count(vk_id: int) -> int:
+    '''Сколько Ядер зверя у игрока (для экрана Алхимической печи).'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        count = (await session.execute(
+            select(InventoryItem.quantity)
+            .join(Item, InventoryItem.item_id == Item.id)
+            .where(InventoryItem.player_id == player.id, Item.key == SMELT_CORE_KEY)
+        )).scalar_one_or_none()
+        return count or 0
+
+
 async def smelt_beast_cores(vk_id: int, rng: random.Random | None = None) -> SmeltResult:
     '''Алхимическая печь: 50 Ядер зверя → шанс 30% получить Небесное ядро.
 

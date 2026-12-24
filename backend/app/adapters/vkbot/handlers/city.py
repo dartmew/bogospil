@@ -1,14 +1,15 @@
 from vkbottle.bot import Message
 
-from app.application import economy, players, progression
-from app.application.statuses import BuyStatus, EatStatus, TraumaStatus
+from app.application import alchemy, economy, players, progression, shop
+from app.application.statuses import BuyStatus, EatStatus, ShopStatus, SmeltStatus, TraumaStatus
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
 from app.adapters.vkbot.helpers import chapel_menu
 from app.adapters.vkbot.keyboards import (
-    chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
-    start_keyboard, tavern_keyboard,
+    alchemy_keyboard, chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
+    sect_quarter_back_keyboard, sect_quarter_keyboard, shop_keyboard, shop_sell_keyboard,
+    start_keyboard, tavern_keyboard, trade_row_back_keyboard, trade_row_keyboard,
 )
 
 
@@ -20,6 +21,16 @@ STAT_FIELDS = {
 
 STAT_NAMES = {'strength': 'Сила', 'agility': 'Ловкость', 'endurance': 'Выносливость'}
 
+CITY_TEXT = 'Ты на площади Города Под Шпилем — последнего оплота Восходящих.'
+TRADE_ROW_TEXT = (
+    'Торговый ряд. Из кузницы доносится звон стали, а из дверей печи — запах трав и жара. '
+    'Выбери, куда зайти.'
+)
+SECT_QUARTER_TEXT = (
+    'Квартал сект. За резными воротами гудят полы для медитации, звенят мечи и шелестят свитки. '
+    'Выбери, куда зайти.'
+)
+
 
 @bot.on.message(text='В город')
 async def back_to_city_handler(message: Message) -> None:
@@ -28,17 +39,37 @@ async def back_to_city_handler(message: Message) -> None:
     if await blocked_while_battling(message):
         return
     await message.answer(
-        'Ты вернулся в Город — последний оплот людей.',
+        CITY_TEXT,
         keyboard=city_keyboard(), attachment=location_attachment('city'),
     )
 
 
-@bot.on.message(text='Таверна')
+@bot.on.message(text=['Торговый ряд', 'В Торговый ряд'])
+async def trade_row_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await message.answer(
+        TRADE_ROW_TEXT,
+        keyboard=trade_row_keyboard(), attachment=location_attachment('city'),
+    )
+
+
+@bot.on.message(text=['Квартал сект', 'В Квартал сект'])
+async def sect_quarter_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await message.answer(
+        SECT_QUARTER_TEXT,
+        keyboard=sect_quarter_keyboard(), attachment=location_attachment('city'),
+    )
+
+
+@bot.on.message(text=['Трактир', 'Таверна'])
 async def tavern_handler(message: Message) -> None:
     if await blocked(message):
         return
     await message.answer(
-        'Ты в таверне. Хлеб: полная сытость за 15 золота.',
+        'Ты в трактире «Пьяный Феникс». Хлеб: полная сытость за 15 золота.',
         keyboard=tavern_keyboard(), attachment=location_attachment('tavern'),
     )
 
@@ -62,13 +93,175 @@ async def character_placeholder(message: Message) -> None:
     await message.answer('Персонаж откроется в VK Mini App (скоро).')
 
 
-@bot.on.message(text='Гильдия')
+async def _send_shop(message: Message) -> None:
+    player = await players.get_or_create_player(message.from_id)
+    offers = await shop.get_shop_offers(message.from_id)
+    lines = [
+        '🏪 Лавка торговца. За прилавком ждёт торговец в тёмно-синем халате.',
+        f'🪙 Золото: {player.gold}',
+        '',
+        'Товары:',
+    ]
+    lines += [f'• {offer.name} — {offer.price} 🪙 (в сумке: {offer.owned})' for offer in offers]
+    lines += ['', 'Здесь же можно продать вещи из инвентаря.']
+    await message.answer(
+        '\n'.join(lines),
+        keyboard=shop_keyboard([offer.name for offer in offers]),
+        attachment=location_attachment('merchant_shop'),
+    )
+
+
+@bot.on.message(text=['Лавка торговца', 'Назад к прилавку'])
+async def merchant_shop_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await _send_shop(message)
+
+
+async def _is_shop_buy_command(message: Message) -> bool:
+    return bool(message.text and message.text.startswith('Купить '))
+
+
+@bot.on.message(func=_is_shop_buy_command)
+async def shop_buy_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    name = message.text[len('Купить '):]
+    offers = await shop.get_shop_offers(message.from_id)
+    offer = next((offer for offer in offers if offer.name == name), None)
+    if offer is None:
+        await message.answer('Такого товара в лавке нет.', keyboard=shop_keyboard([o.name for o in offers]))
+        return
+    result = await shop.buy_item(message.from_id, offer.item_id)
+    if result.status == ShopStatus.OK:
+        text = f'Куплено: {result.item_name} за {result.price} 🪙.\n🪙 Осталось: {result.player.gold}.'
+    elif result.status == ShopStatus.NOT_ENOUGH_GOLD:
+        text = f'Не хватает золота: нужно {result.price} 🪙.'
+    elif result.status == ShopStatus.INVENTORY_FULL:
+        text = 'Рюкзак полон — товар не поместился.'
+    else:
+        text = 'Товар не найден.'
+    await message.answer(text, keyboard=shop_keyboard([o.name for o in offers]))
+
+
+@bot.on.message(text='Продать предметы')
+async def shop_sell_menu_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    offers = await shop.get_sell_offers(message.from_id)
+    if not offers:
+        await message.answer(
+            'В инвентаре нет предметов для продажи.',
+            keyboard=shop_keyboard([o.name for o in await shop.get_shop_offers(message.from_id)]),
+        )
+        return
+    lines = ['💰 Что продать? Цена за 1 шт.:']
+    lines += [f'• {offer.name} ×{offer.quantity} — {offer.price} 🪙' for offer in offers]
+    await message.answer(
+        '\n'.join(lines),
+        keyboard=shop_sell_keyboard([offer.name for offer in offers]),
+        attachment=location_attachment('merchant_shop'),
+    )
+
+
+async def _is_shop_sell_command(message: Message) -> bool:
+    return bool(message.text and message.text.startswith('Продать: '))
+
+
+@bot.on.message(func=_is_shop_sell_command)
+async def shop_sell_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    name = message.text[len('Продать: '):]
+    offers = await shop.get_sell_offers(message.from_id)
+    offer = next((offer for offer in offers if offer.name == name), None)
+    if offer is None:
+        await message.answer('Такого предмета в инвентаре нет.')
+        return
+    result = await shop.sell_item(message.from_id, offer.item_id)
+    if result.status == ShopStatus.OK:
+        text = f'Продано: {result.item_name} за {result.price} 🪙.\n🪙 В кошельке: {result.player.gold}.'
+    elif result.status == ShopStatus.NOT_IN_INVENTORY:
+        text = 'Этого предмета уже нет в инвентаре.'
+    else:
+        text = 'Не удалось продать предмет.'
+    await message.answer(
+        text,
+        keyboard=shop_keyboard([o.name for o in await shop.get_shop_offers(message.from_id)]),
+    )
+
+
+@bot.on.message(text='Алхимическая печь')
+async def alchemy_furnace_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    cores = await alchemy.get_beast_core_count(message.from_id)
+    await message.answer(
+        '🔥 Алхимическая печь.\n'
+        'В горне танцует изумрудное пламя. Жар выжигает примеси из Ядер зверя.\n\n'
+        f'🧿 Ядер зверя: {cores}\n'
+        f'Переплавка: {alchemy.SMELT_CORE_COST} ядер → {round(alchemy.SMELT_SUCCESS_CHANCE * 100)}% шанс Небесного ядра.\n'
+        'При неудаче 10 ядер сгорят, 40 вернутся.\n\n'
+        'Что будешь делать?',
+        keyboard=alchemy_keyboard(cores >= alchemy.SMELT_CORE_COST),
+        attachment=location_attachment('alchemy_furnace'),
+    )
+
+
+@bot.on.message(text='Переплавить 50 ядер')
+async def smelt_beast_cores_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    result = await alchemy.smelt_beast_cores(message.from_id)
+    if result.status == SmeltStatus.OK and result.success:
+        text = (
+            '🔥 Печь гудит и выпускает облако зелёного дыма. В тигле вспыхивает Небесное ядро!\n'
+            f'Осталось Ядер зверя: {result.remaining_cores}.'
+        )
+    elif result.status == SmeltStatus.OK:
+        text = (
+            '🔥 Печь гаснет. Ты потерял 10 Ядер зверя, ещё 40 вернулись в сумку.\n'
+            f'Осталось: {result.remaining_cores}.'
+        )
+    elif result.status == SmeltStatus.NOT_ENOUGH_CORES:
+        text = f'🔥 В горне мало жара: нужно {alchemy.SMELT_CORE_COST} Ядер зверя. У тебя — {result.remaining_cores}.'
+    elif result.status == SmeltStatus.INVENTORY_FULL:
+        text = '🔥 Рюкзак полон. Освободи место для Небесного ядра.'
+    else:
+        text = '🔥 Печь молчит: рецепт недоступен.'
+    await message.answer(text, keyboard=alchemy_keyboard(result.remaining_cores >= alchemy.SMELT_CORE_COST))
+
+
+@bot.on.message(text='Кузница')
+async def forge_preview_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await message.answer(
+        '⚒️ Кузница.\nУ жаркого горна кузнец перебирает молоты. Скоро здесь можно будет заточить оружие.',
+        keyboard=trade_row_back_keyboard(),
+        attachment=location_attachment('forge'),
+    )
+
+
+@bot.on.message(text='Павильон техник')
+async def technique_pavilion_preview_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await message.answer(
+        '📜 Павильон техник.\nМастер Сюань-цзы раскладывает свитки. '
+        'Скоро здесь можно будет приобрести техники за золото или обменять на ядра.',
+        keyboard=sect_quarter_back_keyboard(),
+        attachment=location_attachment('technique_pavilion'),
+    )
+
+
+@bot.on.message(text=['Зал Секты', 'Гильдия'])
 async def guild_handler(message: Message) -> None:
     if await blocked(message):
         return
     player = await players.get_or_create_player(message.from_id)
     await message.answer(
-        f'Ты в гильдии. Зелья улучшения характеристик:\n'
+        f'Ты в Зале Секты Небесной Лестницы. Зелья улучшения характеристик:\n'
         f'⭐ У тебя: {player.reputation}\n\n'
         f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
         f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
@@ -90,7 +283,7 @@ async def buy_stat_handler(message: Message) -> None:
     await message.answer(text, keyboard=guild_keyboard())
 
 
-@bot.on.message(text='Часовня')
+@bot.on.message(text=['Алтарь Предков', 'Часовня'])
 async def chapel_handler(message: Message) -> None:
     if await blocked(message):
         return

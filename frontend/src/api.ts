@@ -121,10 +121,6 @@ export async function unequipItem(slot: string): Promise<void> {
   });
 }
 
-export async function sellItem(itemId: number): Promise<void> {
-  await fetch(withLaunch(`/players/inventory/${itemId}/sell`), { method: 'POST' });
-}
-
 export async function dropItem(itemId: number): Promise<void> {
   await fetch(withLaunch(`/players/inventory/${itemId}/drop`), { method: 'POST' });
 }
@@ -147,35 +143,4 @@ export async function useItem(itemId: number, stat?: string): Promise<void> {
   const query = stat ? `?stat=${encodeURIComponent(stat)}` : '';
   const res = await fetch(withLaunch(`/players/inventory/${itemId}/use${query}`), { method: 'POST' });
   if (!res.ok) throw new Error('Use failed');
-}
-
-export interface SmeltResult {
-  status: string;
-  success: boolean;
-  consumed: number;
-  returned: number;
-  gained: number;
-  remaining_cores: number;
-}
-
-export async function smeltBeastCores(): Promise<SmeltResult> {
-  const res = await fetch(withLaunch('/players/alchemy/smelt-core'), { method: 'POST' });
-  if (!res.ok) throw new Error('Smelt failed');
-  return res.json();
-}
-
-export interface ShopItemOut {
-  item: ItemOut;
-  price: number;
-}
-
-export async function fetchShopCatalog(): Promise<{ items: ShopItemOut[] }> {
-  const res = await fetch('/players/shop/catalog');
-  if (!res.ok) throw new Error('Shop not found');
-  return res.json();
-}
-
-export async function buyShopItem(itemId: number): Promise<void> {
-  const res = await fetch(withLaunch(`/players/shop/buy/${itemId}`), { method: 'POST' });
-  if (!res.ok) throw new Error('Buy failed');
 }

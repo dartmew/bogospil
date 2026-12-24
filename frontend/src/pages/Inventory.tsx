@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Spinner } from '@vkontakte/vkui';
-import { dropItem, equipItem, fetchInventory, fetchSkillCatalog, fetchSkills, insertBook, removeBook, sellItem, smeltBeastCores as smeltBeastCoresRequest, unequipItem, useItem as consumeItemRequest } from '../api';
+import { dropItem, equipItem, fetchInventory, fetchSkillCatalog, fetchSkills, insertBook, removeBook, unequipItem, useItem as consumeItemRequest } from '../api';
 import type { EquipmentOut, InventoryItemOut, ItemOut, SkillOut, SkillSlotOut } from '../api';
 import { ItemIcon } from '../components/ItemIcon';
 
@@ -45,7 +45,6 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [skillSheet, setSkillSheet] = useState<SkillSheetState>(null);
   const [equipSheet, setEquipSheet] = useState<EquipSheetState>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = async () => {
     const [inv, sk, cat] = await Promise.all([fetchInventory(), fetchSkills(), fetchSkillCatalog()]);
@@ -105,36 +104,12 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     onChanged();
   };
 
-  const sell = async (s: SheetState) => {
-    if (!s) return;
-    await sellItem(s.item.id);
-    setSheet(null);
-    await load();
-    onChanged();
-  };
-
   const drop = async (s: SheetState) => {
     if (!s) return;
     await dropItem(s.item.id);
     setSheet(null);
     await load();
     onChanged();
-  };
-
-  const beastCoresCount = inventory.find((inv) => inv.item.key === 'beast_core')?.quantity ?? 0;
-
-  const smeltBeastCores = async () => {
-    try {
-      const r = await smeltBeastCoresRequest();
-      setNotice(r.success
-        ? '🔥 Алхимическая печь: успех! Получено Небесное ядро.'
-        : `🔥 Алхимическая печь: неудача. Потеряно ${r.consumed - r.returned} Ядер зверя.`);
-      setSheet(null);
-      await load();
-      onChanged();
-    } catch {
-      setNotice('Алхимическая печь: не хватает Ядер зверя или инвентарь полон.');
-    }
   };
 
   const equipToSlot = async (slot: string, itemId: number) => {
@@ -207,12 +182,6 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
         </div>
       </div>
 
-      {notice && (
-        <div style={{ margin: '8px 16px 0', padding: '8px 12px', borderRadius: 8, background: 'var(--vkui--color_background_secondary)' }}>
-          {notice}
-        </div>
-      )}
-
       {sheet && (
         <Alert
           usePortal
@@ -237,15 +206,11 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
             ...(sheet.source === 'inventory' && sheet.item.type === 'consumable' && !sheet.item.effects?.permanent_stat
               ? [{ title: 'Использовать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void consumeInventoryItem(sheet); args?.close?.(); } }]
               : []),
-            ...(sheet.source === 'inventory' && sheet.item.key === 'beast_core' && beastCoresCount >= 50
-              ? [{ title: 'Переплавить 50 ядер (шанс 30%)', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void smeltBeastCores(); args?.close?.(); } }]
-              : []),
             ...(sheet.source === 'inventory' && (TYPE_TO_SLOT[sheet.item.type] || sheet.item.type === 'book')
               ? [{ title: 'Экипировать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void equip(sheet); args?.close?.(); } }]
               : []),
             ...(sheet.source === 'inventory'
               ? [
-                  { title: 'Продать', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void sell(sheet); args?.close?.(); } },
                   { title: 'Выбросить', mode: 'destructive' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void drop(sheet); args?.close?.(); } },
                 ]
               : []),

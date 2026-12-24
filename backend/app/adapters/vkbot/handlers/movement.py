@@ -40,7 +40,7 @@ async def return_to_city_handler(message: Message) -> None:
     await message.answer(f'Открытие портала… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
     await message.answer(
-        'Ты вернулся в Город — последний оплот людей.',
+        'Ты возвращаешься на площадь Города Под Шпилем — последнего оплота Восходящих.',
         keyboard=city_keyboard(), attachment=location_attachment('city'),
     )
 

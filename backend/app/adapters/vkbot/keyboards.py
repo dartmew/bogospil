@@ -24,14 +24,87 @@ def city_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)
         .add(Text('Башня'), color=KeyboardButtonColor.POSITIVE)
-        .add(Text('Гильдия'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Трактир'), color=KeyboardButtonColor.PRIMARY)
         .row()
-        .add(Text('Таверна'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Часовня'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Торговый ряд'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Квартал сект'), color=KeyboardButtonColor.PRIMARY)
         .row()
         .add(Text('Персонаж'))
         .get_json()
     )
+
+
+def trade_row_keyboard() -> str:
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Лавка торговца'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Кузница'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('Алхимическая печь'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('В город'))
+        .get_json()
+    )
+
+
+def sect_quarter_keyboard() -> str:
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Зал Секты'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Павильон техник'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('Алтарь Предков'), color=KeyboardButtonColor.PRIMARY)
+        .row()
+        .add(Text('В город'))
+        .get_json()
+    )
+
+
+def trade_row_back_keyboard() -> str:
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('В Торговый ряд'))
+        .get_json()
+    )
+
+
+def sect_quarter_back_keyboard() -> str:
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('В Квартал сект'))
+        .get_json()
+    )
+
+
+def shop_keyboard(offer_names: list[str]) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    for name in offer_names:
+        kb.add(Text(f'Купить {name}'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('Продать предметы'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('В Торговый ряд'))
+    return kb.get_json()
+
+
+def shop_sell_keyboard(item_names: list[str]) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    for index, name in enumerate(item_names[:10]):
+        kb.add(Text(f'Продать: {name}'), color=KeyboardButtonColor.PRIMARY)
+        if index % 2 == 1:
+            kb.row()
+    kb.row()
+    kb.add(Text('Назад к прилавку'))
+    kb.add(Text('В Торговый ряд'))
+    return kb.get_json()
+
+
+def alchemy_keyboard(can_smelt: bool) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    if can_smelt:
+        kb.add(Text('Переплавить 50 ядер'), color=KeyboardButtonColor.POSITIVE)
+        kb.row()
+    kb.add(Text('В Торговый ряд'))
+    return kb.get_json()
 
 
 def floor_keyboard(player: Player) -> str:
@@ -132,7 +205,7 @@ def guild_keyboard() -> str:
         .add(Text('Зелье ловкости'), color=KeyboardButtonColor.PRIMARY)
         .add(Text('Зелье выносливости'), color=KeyboardButtonColor.PRIMARY)
         .row()
-        .add(Text('В город'))
+        .add(Text('В Квартал сект'))
         .get_json()
     )
 
@@ -141,7 +214,7 @@ def chapel_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)
         .add(Text('Снять травмы'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('В город'))
+        .add(Text('В Квартал сект'))
         .get_json()
     )
 
