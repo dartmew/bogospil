@@ -96,10 +96,10 @@ async def cancel_flee_handler(message: Message) -> None:
     await message.answer(await battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
-async def _safe_edit(event: MessageEvent, text: str, keyboard) -> None:
+async def _safe_edit(event: MessageEvent, text: str, keyboard, attachment: str | None = None) -> None:
     '''Редактирование сообщения; при flood control (код 9) — отправить новым сообщением.'''
     try:
-        await event.edit_message(text, keyboard=keyboard)
+        await event.edit_message(text, keyboard=keyboard, attachment=attachment)
     except VKAPIError:
         try:
             await bot.api.messages.send(
@@ -107,6 +107,7 @@ async def _safe_edit(event: MessageEvent, text: str, keyboard) -> None:
                 random_id=random.getrandbits(31),
                 message=text,
                 keyboard=keyboard,
+                attachment=attachment,
             )
         except VKAPIError:
             pass
@@ -182,6 +183,15 @@ async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None
 async def _handle_resolve(event: MessageEvent, vk_id: int, payload: dict) -> None:
     '''Исход не-боевого события (не атака).'''
     result, player = await combat.resolve_and_apply(vk_id, payload['key'], payload.get('option', 0))
+    if result.start_battle:
+        player, monster = await combat.start_mimic_battle(vk_id)
+        await _safe_edit(
+            event,
+            f'{result.text}\n\n{await battle_status(player, monster)}',
+            await battle_kb(vk_id),
+            monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
+        )
+        return
     ps = await player_status(player)
     await _safe_edit(event, f'{result.text}\n\n{ps}', floor_keyboard(player))
 

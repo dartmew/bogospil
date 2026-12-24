@@ -29,9 +29,10 @@ def test_all_events_have_art_for_both_variants():
 
 
 def test_every_monster_archetype_and_guardian_have_art():
-    assert set(art.MONSTER_ART) == {'brute', 'runner', 'shooter', 'guardian'}
+    assert set(art.MONSTER_ART) == {'brute', 'runner', 'shooter', 'mimic', 'guardian'}
     for key in ('brute', 'runner', 'shooter'):
         assert art.monster_attachment(False, key, 1)
+    assert art.monster_attachment(False, 'mimic', 1) == art.art_attachment('mimic_chest')
     assert art.monster_attachment(False, 'runner', 1) != art.monster_attachment(False, 'runner', 2)
     assert art.monster_attachment(True, 'brute', 1)
     assert art.monster_attachment(False, 'unknown', 1) is None

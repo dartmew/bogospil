@@ -5,7 +5,7 @@ from app.domain.engine import (
     AttackResult, Combatant, PlayerStats, monster_to_combatant, player_to_combatant, roll_attack,
 )
 from app.domain.events import ALL_EVENTS, EventResult, ResearchEvent
-from app.domain.monster import Archetype, generate_monster, generate_guardian
+from app.domain.monster import Archetype, generate_monster, generate_guardian, generate_mimic
 
 
 def pick_event(rng: random.Random | None = None) -> ResearchEvent:
@@ -80,6 +80,10 @@ def start_guardian_battle(floor: int) -> Combatant:
     return monster_to_combatant(generate_guardian(floor))
 
 
+def start_mimic_battle(floor: int) -> Combatant:
+    return monster_to_combatant(generate_mimic(floor))
+
+
 def try_sneak(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
@@ -108,6 +112,8 @@ LOOT_TABLES = {
                 ('book_accuracy_bonus', 5), ('book_armor_bonus', 5)],
     'guardian': [('sword_t2', 25), ('body_t2', 25), ('potion_hp', 25), ('potion_hp_t2', 15), ('antidote', 10),
                  ('book_power_strike', 10), ('book_fireball', 10), ('book_quick_stab', 10)],
+    'mimic':   [('potion_hp', 25), ('beast_core', 20), ('perennial_seed', 15), ('sword_t1', 12), ('body_t1', 12),
+                ('herb_moonflower', 10), ('moon_dew', 6), ('book_toughness', 5), ('book_agility_bonus', 5)],
 }
 
 ITEM_TIERS = {

@@ -74,6 +74,14 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     return player, monster
 
 
+async def start_mimic_battle(vk_id: int) -> tuple[Player, Combatant]:
+    '''Мимик из открытого сундука: начать бой с ним и сохранить его в активный бой.'''
+    player = await get_or_create_player(vk_id)
+    monster = game.start_mimic_battle(player.current_floor)
+    await BattleRepository().save(vk_id, monster)
+    return player, monster
+
+
 async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
     player, monster = await _generate_monster(vk_id)
     async with async_session() as session:

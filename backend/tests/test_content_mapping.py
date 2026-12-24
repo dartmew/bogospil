@@ -64,6 +64,7 @@ def test_new_potions_materials_and_drops():
     assert any(key == 'moon_dew' for key, _ in game.LOOT_TABLES['brute'])
     assert any(key == 'potion_hp_t2' for key, _ in game.LOOT_TABLES['guardian'])
     assert any(key == 'antidote' for key, _ in game.LOOT_TABLES['guardian'])
+    assert any(key == 'beast_core' for key, _ in game.LOOT_TABLES['mimic'])
 
 
 def test_skill_names_are_mapped():

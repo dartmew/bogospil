@@ -4,7 +4,7 @@ import random
 from sqlalchemy import select
 
 from app.application.alchemy import smelt_beast_cores
-from app.application.combat import do_attack, start_battle_from_event
+from app.application.combat import do_attack, start_battle_from_event, start_mimic_battle
 from app.application.combat_stats import to_combat_stats
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
 from app.application.players import get_or_create_player
@@ -145,6 +145,19 @@ def test_battle_flow_attack(db_ready, redis_ready):
     async def scenario():
         player, monster = await start_battle_from_event(TEST_VK_ID)
         assert monster is not None
+        turn = await do_attack(TEST_VK_ID)
+        assert turn.player_hit is not None
+    run_test(scenario)
+
+
+def test_battle_flow_mimic_from_chest(db_ready, redis_ready):
+    async def scenario():
+        player, monster = await start_mimic_battle(TEST_VK_ID)
+        assert monster.name == 'Мимик'
+        assert monster.archetype_key == 'mimic'
+        assert monster.is_guardian is False
+        stored = await BattleRepository().get(TEST_VK_ID)
+        assert stored is not None and stored.name == 'Мимик'
         turn = await do_attack(TEST_VK_ID)
         assert turn.player_hit is not None
     run_test(scenario)

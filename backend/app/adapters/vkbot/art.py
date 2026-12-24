@@ -62,6 +62,7 @@ MONSTER_ART = {
     'brute': ('stone_guardian',),
     'runner': ('wolf_yao', 'wolf_yao_alt'),
     'shooter': ('shadow_fox',),
+    'mimic': ('mimic_chest',),
     'guardian': ('guardian_armored',),
 }
 
