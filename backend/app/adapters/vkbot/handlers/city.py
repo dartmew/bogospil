@@ -50,7 +50,7 @@ async def trade_row_handler(message: Message) -> None:
         return
     await message.answer(
         TRADE_ROW_TEXT,
-        keyboard=trade_row_keyboard(), attachment=location_attachment('city'),
+        keyboard=trade_row_keyboard(), attachment=location_attachment('trade_row'),
     )
 
 
@@ -60,7 +60,7 @@ async def sect_quarter_handler(message: Message) -> None:
         return
     await message.answer(
         SECT_QUARTER_TEXT,
-        keyboard=sect_quarter_keyboard(), attachment=location_attachment('city'),
+        keyboard=sect_quarter_keyboard(), attachment=location_attachment('sect_quarter'),
     )
 
 

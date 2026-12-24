@@ -39,6 +39,14 @@
     "guild_hall": {
       "file": "locations/guild_hall_final.png",
       "attachment": "photo-241476326_457239077"
+    },
+    "trade_row": {
+      "file": "locations/trade_row_final.png",
+      "attachment": "photo-241476326_457239102"
+    },
+    "sect_quarter": {
+      "file": "locations/sect_quarter_final.png",
+      "attachment": "photo-241476326_457239103"
     }
   },
   "monsters": {

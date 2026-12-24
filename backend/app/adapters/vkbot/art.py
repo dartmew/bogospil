@@ -31,6 +31,8 @@ EVENT_ART = {
 
 LOCATION_ART = {
     'city': ('city_square_no_people',),
+    'trade_row': ('trade_row',),
+    'sect_quarter': ('sect_quarter',),
     'tavern': ('drunken_phoenix_tavern',),
     'guild': ('guild_hall',),
     'chapel': ('ancestors_altar',),
