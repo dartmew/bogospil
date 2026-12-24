@@ -1,15 +1,16 @@
 from vkbottle.bot import Message
 
-from app.application import alchemy, economy, players, progression, shop
-from app.application.statuses import BuyStatus, EatStatus, ShopStatus, SmeltStatus, TraumaStatus
+from app.application import alchemy, economy, pavilion, players, progression, shop
+from app.application.statuses import BuyStatus, EatStatus, PavilionStatus, ShopStatus, SmeltStatus, TraumaStatus
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
 from app.adapters.vkbot.helpers import chapel_menu
 from app.adapters.vkbot.keyboards import (
     alchemy_keyboard, chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
-    sect_quarter_back_keyboard, sect_quarter_keyboard, shop_keyboard, shop_sell_keyboard,
-    start_keyboard, tavern_keyboard, trade_row_back_keyboard, trade_row_keyboard,
+    pavilion_category_keyboard, pavilion_home_keyboard, sect_quarter_back_keyboard, sect_quarter_keyboard,
+    shop_keyboard, shop_sell_keyboard, start_keyboard, tavern_keyboard, trade_row_back_keyboard,
+    trade_row_keyboard,
 )
 
 
@@ -243,16 +244,138 @@ async def forge_preview_handler(message: Message) -> None:
     )
 
 
-@bot.on.message(text='Павильон техник')
-async def technique_pavilion_preview_handler(message: Message) -> None:
-    if await blocked(message):
-        return
+PAVILION_CATEGORY_BY_TITLE = {
+    category.title: key for key, category in pavilion.TECHNIQUE_CATEGORIES.items()
+}
+PAVILION_GOLD_PREFIX = 'Купить за золото: '
+PAVILION_CORE_PREFIX = 'Купить за ядра: '
+
+
+def _pavilion_home_text(view: pavilion.PavilionView) -> str:
+    lines = [
+        '📜 Павильон техник. Мастер Сюань-цзы раскладывает свитки с печатями сект.',
+        f'🪙 Золото: {view.gold}   🧿 Ядра зверя: {view.cores}',
+        '',
+        'Выбери путь:',
+    ]
+    for category in pavilion.TECHNIQUE_CATEGORIES.values():
+        lines.append(f'• {category.title} — {category.description}')
+    return '\n'.join(lines)
+
+
+def _pavilion_category_text(view: pavilion.PavilionView, category_key: str) -> str:
+    category = pavilion.TECHNIQUE_CATEGORIES[category_key]
+    lines = [
+        f'📜 {category.title}',
+        category.description,
+        f'🪙 Золото: {view.gold}   🧿 Ядра зверя: {view.cores}',
+        '',
+    ]
+    for offer in view.offers:
+        lines.append(
+            f'📕 {offer.name} — {offer.gold_price} 🪙 или {offer.core_price} 🧿 '
+            f'(в рюкзаке: {offer.owned})'
+        )
+        lines.append(f'   {offer.description}')
+    lines += ['', 'Книга попадёт в рюкзак; вставить её в слот можно в VK Mini App.']
+    return '\n'.join(lines)
+
+
+async def _send_pavilion_home(message: Message) -> None:
+    view = await pavilion.get_pavilion_view(message.from_id)
+    titles = [category.title for category in pavilion.TECHNIQUE_CATEGORIES.values()]
     await message.answer(
-        '📜 Павильон техник.\nМастер Сюань-цзы раскладывает свитки. '
-        'Скоро здесь можно будет приобрести техники за золото или обменять на ядра.',
-        keyboard=sect_quarter_back_keyboard(),
+        _pavilion_home_text(view),
+        keyboard=pavilion_home_keyboard(titles),
         attachment=location_attachment('technique_pavilion'),
     )
+
+
+@bot.on.message(text='Павильон техник')
+async def technique_pavilion_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await _send_pavilion_home(message)
+
+
+async def _is_pavilion_category(message: Message) -> bool:
+    return message.text in PAVILION_CATEGORY_BY_TITLE
+
+
+@bot.on.message(func=_is_pavilion_category)
+async def pavilion_category_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    category_key = PAVILION_CATEGORY_BY_TITLE[message.text]
+    view = await pavilion.get_pavilion_view(message.from_id, category_key)
+    await message.answer(
+        _pavilion_category_text(view, category_key),
+        keyboard=pavilion_category_keyboard([offer.name for offer in view.offers]),
+    )
+
+
+@bot.on.message(text='Назад в Павильон')
+async def pavilion_home_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    await _send_pavilion_home(message)
+
+
+async def _is_pavilion_gold_command(message: Message) -> bool:
+    return bool(message.text and message.text.startswith(PAVILION_GOLD_PREFIX))
+
+
+async def _is_pavilion_core_command(message: Message) -> bool:
+    return bool(message.text and message.text.startswith(PAVILION_CORE_PREFIX))
+
+
+async def _buy_pavilion_technique(message: Message, currency: str, prefix: str) -> None:
+    if await blocked(message):
+        return
+    name = message.text[len(prefix):]
+    all_view = await pavilion.get_pavilion_view(message.from_id)
+    offer = next((offer for offer in all_view.offers if offer.name == name), None)
+    if offer is None:
+        await message.answer('Такой техники в Павильоне уже нет.', keyboard=pavilion_home_keyboard([
+            category.title for category in pavilion.TECHNIQUE_CATEGORIES.values()
+        ]))
+        return
+    result = await pavilion.buy_technique(message.from_id, offer.item_id, currency)
+    if result.status == PavilionStatus.OK:
+        if currency == 'gold':
+            text = (
+                f'📕 Куплена книга «{result.item_name}» за {result.price} 🪙.\n'
+                f'🪙 Осталось золота: {result.player.gold}.'
+            )
+        else:
+            text = (
+                f'📕 Куплена книга «{result.item_name}» за {result.price} 🧿.\n'
+                f'🧿 Осталось Ядер зверя: {result.remaining_cores}.'
+            )
+        text += '\n\nОткрой «Персонаж» в VK Mini App, чтобы вставить технику в слот.'
+    elif result.status == PavilionStatus.NOT_ENOUGH_GOLD:
+        text = f'Не хватает золота: нужно {result.price} 🪙.'
+    elif result.status == PavilionStatus.NOT_ENOUGH_CORES:
+        text = f'Не хватает Ядер зверя: нужно {result.price} 🧿.'
+    elif result.status == PavilionStatus.INVENTORY_FULL:
+        text = 'Рюкзак полон — книге негде лечь.'
+    else:
+        text = 'Эта техника больше не продаётся.'
+    view = await pavilion.get_pavilion_view(message.from_id, offer.category)
+    await message.answer(
+        text + '\n\n' + _pavilion_category_text(view, offer.category),
+        keyboard=pavilion_category_keyboard([offer.name for offer in view.offers]),
+    )
+
+
+@bot.on.message(func=_is_pavilion_gold_command)
+async def pavilion_buy_gold_handler(message: Message) -> None:
+    await _buy_pavilion_technique(message, 'gold', PAVILION_GOLD_PREFIX)
+
+
+@bot.on.message(func=_is_pavilion_core_command)
+async def pavilion_buy_core_handler(message: Message) -> None:
+    await _buy_pavilion_technique(message, 'cores', PAVILION_CORE_PREFIX)
 
 
 @bot.on.message(text=['Зал Секты', 'Гильдия'])

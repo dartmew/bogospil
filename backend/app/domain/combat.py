@@ -12,6 +12,21 @@ def attack_power(strength: float, weapon_damage: float) -> float:
     return strength * 2 + weapon_damage
 
 
+def spell_power(concentration: float) -> float:
+    '''Сила заклинаний: 8 + Концентрация × 2.'''
+    return 8 + concentration * 2
+
+
+def agility_power(agility: float, weapon_damage: float) -> float:
+    '''Сила ловкача: Ловкость × 2 + урон оружия.'''
+    return agility * 2 + weapon_damage
+
+
+def fortitude_power(hp_max: float, armor: float) -> float:
+    '''Сила стойкости: 30% от max HP + броня × 2.'''
+    return hp_max * 0.3 + armor * 2
+
+
 def mitigation(armor: float, penetration: float) -> float:
     '''Снижение урона (0..1): эфф_броня / (эфф_броня + 100).'''
     effective_armor = max(0.0, armor - penetration)

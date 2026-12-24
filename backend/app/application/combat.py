@@ -47,6 +47,9 @@ class BattleTurn:
     skill_name: str = ''
     loot_name: str = ''
     loot_lost: bool = False
+    burn_damage: int = 0
+    retaliation_damage: int = 0
+    counter_damage: int = 0
 
 
 async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
@@ -184,17 +187,32 @@ async def do_attack(vk_id: int) -> BattleTurn:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
 
         stats = await to_combat_stats(session, player)
+        was_burning = monster.burn_turns > 0
         player_hit, new_monster_hp = game.player_attack(stats, monster)
         monster.hp = new_monster_hp
+        burn_damage = game.tick_burn(monster) if monster.hp > 0 and was_burning else 0
 
         if monster.hp <= 0:
-            return await _victory(session, vk_id, player, monster, player_hit)
+            turn = await _victory(session, vk_id, player, monster, player_hit)
+            turn.burn_damage = burn_damage
+            return turn
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
 
         if player.hp <= 0:
-            return await _defeat(session, vk_id, player, monster, player_hit, monster_hit)
+            turn = await _defeat(session, vk_id, player, monster, player_hit, monster_hit)
+            turn.burn_damage = burn_damage
+            return turn
+
+        reflected, countered = game.enemy_phase_passives(stats, monster, monster_hit, player.hp)
+        if monster.hp <= 0:
+            turn = await _victory(session, vk_id, player, monster, player_hit)
+            turn.monster_hit = monster_hit
+            turn.burn_damage = burn_damage
+            turn.retaliation_damage = reflected
+            turn.counter_damage = countered
+            return turn
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
@@ -206,7 +224,8 @@ async def do_attack(vk_id: int) -> BattleTurn:
             'player_hp': player.hp,
             'monster_hp': monster.hp,
         })
-        return BattleTurn(player, monster, player_hit, monster_hit)
+        return BattleTurn(player, monster, player_hit, monster_hit, burn_damage=burn_damage,
+                          retaliation_damage=reflected, counter_damage=countered)
 
 
 async def do_flee(vk_id: int) -> BattleTurn:
@@ -257,6 +276,7 @@ async def get_active_skills(vk_id: int) -> list[SkillInfo]:
 
 async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
     '''Использовать активный навык в бою.'''
+    await SkillCooldownRepository().tick(vk_id)
     battle_repo = BattleRepository()
     monster = await battle_repo.get(vk_id)
 
@@ -285,22 +305,43 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
                               on_cooldown=True, cooldown_remaining=remaining, skill_name=skill.name)
 
         stats = await to_combat_stats(session, player)
+        effects = skill.effects or {}
+        was_burning = monster.burn_turns > 0
         player_hit, new_monster_hp = game.player_skill_attack(stats, monster, skill.effects or {})
         monster.hp = new_monster_hp
 
-        cooldown = (skill.effects or {}).get('cooldown', 0)
+        cooldown = effects.get('cooldown', 0)
         if cooldown > 0:
             cds[str(skill_id)] = cooldown
             await SkillCooldownRepository().save(vk_id, cds)
 
+        burn_damage = game.tick_burn(monster) if monster.hp > 0 and was_burning else 0
         if monster.hp <= 0:
-            return await _victory(session, vk_id, player, monster, player_hit, skill_name=skill.name)
+            turn = await _victory(session, vk_id, player, monster, player_hit, skill_name=skill.name)
+            turn.burn_damage = burn_damage
+            return turn
+
+        new_burn_turns = int(effects.get('burn_turns', 0)) if player_hit.hit else 0
+        if new_burn_turns and monster.hp > 0:
+            monster.burn_turns = new_burn_turns
+            monster.burn_damage = max(1, round(player_hit.damage * effects.get('burn_percent', 30) / 100))
 
         monster_hit, new_player_hp = game.monster_attack(stats, monster)
         player.hp = new_player_hp
 
         if player.hp <= 0:
-            return await _defeat(session, vk_id, player, monster, player_hit, monster_hit, skill_name=skill.name)
+            turn = await _defeat(session, vk_id, player, monster, player_hit, monster_hit, skill_name=skill.name)
+            turn.burn_damage = burn_damage
+            return turn
+
+        reflected, countered = game.enemy_phase_passives(stats, monster, monster_hit, player.hp)
+        if monster.hp <= 0:
+            turn = await _victory(session, vk_id, player, monster, player_hit, skill_name=skill.name)
+            turn.monster_hit = monster_hit
+            turn.burn_damage = burn_damage
+            turn.retaliation_damage = reflected
+            turn.counter_damage = countered
+            return turn
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
@@ -309,4 +350,5 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             'monster': monster.name,
             'damage': player_hit.damage,
         })
-        return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name)
+        return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name,
+                          burn_damage=burn_damage, retaliation_damage=reflected, counter_damage=countered)

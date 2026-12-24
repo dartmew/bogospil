@@ -46,23 +46,61 @@ ITEMS = [
 ]
 
 SKILLS = [
-    # активные
-    {'key': 'power_strike', 'name': 'Рассекающий Меч', 'slot_type': 'active', 'effects': {'damage_mult': 2.0, 'cooldown': 2}},
-    {'key': 'fireball', 'name': 'Огненный Талисман', 'slot_type': 'active', 'effects': {'damage': 15, 'cooldown': 3}},
-    {'key': 'quick_stab', 'name': 'Удар-Молния', 'slot_type': 'active', 'effects': {'damage': 8, 'cooldown': 1}},
-    # пассивные
-    {'key': 'toughness', 'name': 'Закалка Тела', 'slot_type': 'passive', 'effects': {'hp_bonus_percent': 10}},
-    {'key': 'strength_bonus', 'name': 'Культивация Ци', 'slot_type': 'passive', 'effects': {'strength_bonus': 2}},
-    {'key': 'agility_bonus', 'name': 'Шаг Ветра', 'slot_type': 'passive', 'effects': {'agility_bonus': 2}},
-    {'key': 'accuracy_bonus', 'name': 'Прозрение', 'slot_type': 'passive', 'effects': {'accuracy_bonus': 2}},
-    {'key': 'luck_bonus', 'name': 'Судьба', 'slot_type': 'passive', 'effects': {'luck_bonus': 2}},
-    {'key': 'armor_bonus', 'name': 'Железная Кожа', 'slot_type': 'passive', 'effects': {'armor_bonus': 3}},
+    # Общие активные техники
+    {'key': 'power_strike', 'name': 'Мощный удар', 'slot_type': 'active',
+     'effects': {'power': 'attack', 'power_mult': 2.0, 'cooldown': 2},
+     'description': 'Мощный удар: 200% урона атаки. Перезарядка 2 хода.'},
+    {'key': 'crosswind', 'name': 'Косой ветер', 'slot_type': 'active',
+     'effects': {'power': 'attack', 'power_mult': 1.35, 'armor_ignore_percent': 50, 'cooldown': 2},
+     'description': 'Косой ветер: 135% урона атаки, игнорирует половину брони цели. Перезарядка 2 хода.'},
+    # Активные техники архетипов
+    {'key': 'fireball', 'name': 'Пламя меридианов', 'slot_type': 'active',
+     'effects': {'power': 'spell', 'power_mult': 1.5, 'burn_percent': 30, 'burn_turns': 2, 'cooldown': 3},
+     'description': 'Пламя меридианов: 150% силы заклинаний, поджигает цель на 2 хода. Перезарядка 3 хода.'},
+    {'key': 'quick_stab', 'name': 'Удар из тени', 'slot_type': 'active',
+     'effects': {'power': 'agility', 'power_mult': 1.35, 'crit_chance_bonus': 10, 'cooldown': 1},
+     'description': 'Удар из тени: 135% силы ловкача, шанс крита повышен на 10%. Перезарядка 1 ход.'},
+    {'key': 'earth_weight', 'name': 'Тяжесть земли', 'slot_type': 'active',
+     'effects': {'power': 'fortitude', 'power_mult': 1.7, 'cooldown': 2},
+     'description': 'Тяжесть земли: 170% силы стойкости (от max HP и брони). Перезарядка 2 хода.'},
+    # Общие пассивные техники
+    {'key': 'toughness', 'name': 'Закалка тела', 'slot_type': 'passive', 'effects': {'hp_bonus_percent': 10},
+     'description': 'Закалка тела: +10% к максимальному здоровью.'},
+    {'key': 'purse_guard', 'name': 'Оберег кошеля', 'slot_type': 'passive', 'effects': {'purse_guard': 1},
+     'description': 'Оберег кошеля: зверёк-воришка не может украсть у тебя золото.'},
+    {'key': 'bully', 'name': 'Забияка', 'slot_type': 'passive', 'effects': {'encounter_bonus_percent': 25},
+     'description': 'Забияка: шанс встречи с врагом при исследовании Башни выше на 25%.'},
+    {'key': 'quiet_rest', 'name': 'Тихий привал', 'slot_type': 'passive', 'effects': {'quiet_rest': 1},
+     'description': 'Тихий привал: отдых в Башне проходит без нападений.'},
+    # Пассивные техники мага
+    {'key': 'living_fire', 'name': 'Живой огонь', 'slot_type': 'passive', 'effects': {'burn_spell_bonus_percent': 20},
+     'description': 'Живой огонь: пока цель горит, твои заклинания наносят на 20% больше урона.'},
+    {'key': 'smoke_trail', 'name': 'Дымный след', 'slot_type': 'passive', 'effects': {'burn_damage_reduction_percent': 20},
+     'description': 'Дымный след: пока цель горит, её удары по тебе наносят на 20% меньше урона.'},
+    # Пассивные техники ловкача
+    {'key': 'weak_spot', 'name': 'Слабое место', 'slot_type': 'passive', 'effects': {'crit_damage_bonus': 0.25},
+     'description': 'Слабое место: критические удары наносят на 25% больше урона.'},
+    {'key': 'shadow_reply', 'name': 'Ответ из тени', 'slot_type': 'passive', 'effects': {'dodge_counter_percent': 40},
+     'description': 'Ответ из тени: при уклонении ты наносишь встречный удар силой 40% силы ловкача.'},
+    # Пассивные техники танка
+    {'key': 'retaliation', 'name': 'Ответная тяжесть', 'slot_type': 'passive', 'effects': {'retaliation_percent': 20},
+     'description': 'Ответная тяжесть: возвращает 20% полученного урона нападающему.'},
+    {'key': 'stone_stamina', 'name': 'Каменная стойкость', 'slot_type': 'passive', 'effects': {'low_hp_damage_reduction_percent': 20},
+     'description': 'Каменная стойкость: при HP ниже 50% получаемый урон снижается на 20%.'},
 ]
 
 
 LEGACY_ITEM_KEYS = {
     'food_bread': 'perennial_seed',
     'artifact_stat': 'heavenly_core',
+}
+
+LEGACY_SKILL_KEYS = {
+    'strength_bonus': 'living_fire',
+    'agility_bonus': 'smoke_trail',
+    'accuracy_bonus': 'weak_spot',
+    'luck_bonus': 'shadow_reply',
+    'armor_bonus': 'retaliation',
 }
 
 
@@ -75,6 +113,22 @@ async def _migrate_legacy_item_keys(session):
         exists = (await session.execute(select(Item).where(Item.key == new_key))).scalar_one_or_none()
         if exists is None:
             old.key = new_key
+
+
+async def _migrate_legacy_skill_keys(session):
+    '''Переименовать прежние ключи навыков и книг, сохранив изученные книги и слоты.'''
+    for old_key, new_key in LEGACY_SKILL_KEYS.items():
+        old = (await session.execute(select(Skill).where(Skill.key == old_key))).scalar_one_or_none()
+        if old is not None:
+            exists = (await session.execute(select(Skill).where(Skill.key == new_key))).scalar_one_or_none()
+            if exists is None:
+                old.key = new_key
+        old_book = (await session.execute(select(Item).where(Item.key == f'book_{old_key}'))).scalar_one_or_none()
+        if old_book is not None:
+            exists_book = (await session.execute(select(Item).where(Item.key == f'book_{new_key}'))).scalar_one_or_none()
+            if exists_book is None:
+                old_book.key = f'book_{new_key}'
+    await session.flush()
 
 
 async def _upsert(session, model, rows):
@@ -97,6 +151,7 @@ async def _upsert(session, model, rows):
 async def seed():
     async with async_session() as session:
         await _migrate_legacy_item_keys(session)
+        await _migrate_legacy_skill_keys(session)
         await _upsert(session, Archetype, ARCHETYPES)
         await _upsert(session, Item, ITEMS)
         await _upsert(session, Skill, SKILLS)
@@ -116,12 +171,12 @@ async def seed():
                     tier=1,
                     effects={'skill_id': skill.id},
                     stackable=True,
-                    description=f'Позволяет изучить технику «{skill.name}».',
+                    description=f'{skill.description} Позволяет изучить технику «{skill.name}».',
                 ))
             else:
                 exists.name = f'秘籍: {skill.name}'
                 exists.effects = {'skill_id': skill.id}
-                exists.description = f'Позволяет изучить технику «{skill.name}».'
+                exists.description = f'{skill.description} Позволяет изучить технику «{skill.name}».'
         await session.commit()
         print('Seed завершён')
 

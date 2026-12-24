@@ -1,0 +1,189 @@
+from typing import NamedTuple
+
+from sqlalchemy import select
+
+from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
+from app.application.players import _get_or_create_player
+from app.application.statuses import PavilionStatus
+from app.infrastructure.db import async_session
+from app.infrastructure.events import publish_event
+from app.infrastructure.models import InventoryItem, Item, Player
+
+
+class TechniqueCategory(NamedTuple):
+    title: str
+    description: str
+    keys: tuple[str, ...]
+
+
+PavilionCategory = TechniqueCategory
+
+TECHNIQUE_CATEGORIES = {
+    'general': PavilionCategory(
+        'Общие техники',
+        'Основы, полезные любому культиватору.',
+        ('power_strike', 'crosswind', 'toughness', 'purse_guard', 'bully', 'quiet_rest'),
+    ),
+    'mage': PavilionCategory(
+        'Путь пламени',
+        'Заклинания растут от Концентрации, а горение усиливает связки.',
+        ('fireball', 'living_fire', 'smoke_trail'),
+    ),
+    'rogue': PavilionCategory(
+        'Путь тени',
+        'Урон от Ловкости, критические удары и ответ после уклонения.',
+        ('quick_stab', 'weak_spot', 'shadow_reply'),
+    ),
+    'tank': PavilionCategory(
+        'Путь земли',
+        'Урон от здоровья и брони, отражение удара и стойкость.',
+        ('earth_weight', 'retaliation', 'stone_stamina'),
+    ),
+}
+
+TECHNIQUE_PRICES = {
+    'power_strike': (120, 15),
+    'crosswind': (150, 20),
+    'toughness': (120, 20),
+    'purse_guard': (120, 15),
+    'bully': (120, 15),
+    'quiet_rest': (150, 20),
+    'fireball': (220, 30),
+    'living_fire': (180, 25),
+    'smoke_trail': (180, 25),
+    'quick_stab': (180, 25),
+    'weak_spot': (180, 25),
+    'shadow_reply': (180, 25),
+    'earth_weight': (220, 30),
+    'retaliation': (180, 25),
+    'stone_stamina': (180, 25),
+}
+
+TECHNIQUE_CATEGORY = {
+    key: category_key
+    for category_key, category in TECHNIQUE_CATEGORIES.items()
+    for key in category.keys
+}
+
+
+class PavilionOffer(NamedTuple):
+    item_id: int
+    key: str
+    name: str
+    description: str
+    gold_price: int
+    core_price: int
+    owned: int
+    category: str
+
+
+class PavilionView(NamedTuple):
+    offers: list[PavilionOffer]
+    gold: int
+    cores: int
+
+
+class PavilionBuyResult(NamedTuple):
+    status: PavilionStatus
+    player: Player
+    item_name: str = ''
+    currency: str = ''
+    price: int = 0
+    remaining_cores: int = 0
+
+
+async def _core_stock(session, player_id: int) -> tuple[Item | None, InventoryItem | None]:
+    core = (await session.execute(select(Item).where(Item.key == 'beast_core'))).scalar_one_or_none()
+    if core is None:
+        return None, None
+    inv = (await session.execute(
+        select(InventoryItem).where(
+            InventoryItem.player_id == player_id,
+            InventoryItem.item_id == core.id,
+        )
+    )).scalars().first()
+    return core, inv
+
+
+async def get_pavilion_view(vk_id: int, category: str | None = None) -> PavilionView:
+    '''Витрина Павильона: книги с ценами в золоте и ядрах, количество уже имеющихся.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        keys = list(TECHNIQUE_CATEGORY)
+        if category is not None:
+            keys = list(TECHNIQUE_CATEGORIES[category].keys)
+        items = (await session.execute(
+            select(Item).where(Item.key.in_([f'book_{key}' for key in keys]))
+        )).scalars().all()
+        by_key = {item.key.removeprefix('book_'): item for item in items}
+        owned_rows = (await session.execute(
+            select(InventoryItem.item_id, InventoryItem.quantity).where(
+                InventoryItem.player_id == player.id,
+                InventoryItem.item_id.in_([item.id for item in items]),
+            )
+        )).all()
+        owned = {item_id: quantity for item_id, quantity in owned_rows}
+        _, core_inv = await _core_stock(session, player.id)
+        offers = []
+        for key in keys:
+            item = by_key.get(key)
+            if item is None:
+                continue
+            gold_price, core_price = TECHNIQUE_PRICES[key]
+            offers.append(PavilionOffer(
+                item_id=item.id,
+                key=key,
+                name=item.name,
+                description=item.description or '',
+                gold_price=gold_price,
+                core_price=core_price,
+                owned=owned.get(item.id, 0),
+                category=TECHNIQUE_CATEGORY[key],
+            ))
+        return PavilionView(offers=offers, gold=player.gold, cores=core_inv.quantity if core_inv else 0)
+
+
+async def buy_technique(vk_id: int, item_id: int, currency: str) -> PavilionBuyResult:
+    '''Купить книгу техники за золото или обменять на Ядра зверя.'''
+    if currency not in ('gold', 'cores'):
+        raise ValueError(f'Неизвестная валюта Павильона: {currency}')
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
+        if item is None or not item.key.startswith('book_'):
+            return PavilionBuyResult(PavilionStatus.NOT_FOUND, player)
+        skill_key = item.key.removeprefix('book_')
+        if skill_key not in TECHNIQUE_PRICES:
+            return PavilionBuyResult(PavilionStatus.NOT_FOUND, player)
+        gold_price, core_price = TECHNIQUE_PRICES[skill_key]
+        if currency == 'gold' and player.gold < gold_price:
+            return PavilionBuyResult(PavilionStatus.NOT_ENOUGH_GOLD, player, item.name, currency, gold_price)
+
+        core = core_inv = None
+        if currency == 'cores':
+            core, core_inv = await _core_stock(session, player.id)
+            if core_inv is None or core_inv.quantity < core_price:
+                return PavilionBuyResult(
+                    PavilionStatus.NOT_ENOUGH_CORES, player, item.name, currency, core_price,
+                    core_inv.quantity if core_inv else 0,
+                )
+
+        if not await add_item_to_inventory(session, player.id, item):
+            return PavilionBuyResult(PavilionStatus.INVENTORY_FULL, player, item.name, currency, gold_price if currency == 'gold' else core_price)
+
+        if currency == 'gold':
+            player.gold -= gold_price
+            price = gold_price
+        else:
+            assert core is not None
+            await remove_item_from_inventory(session, player.id, core.id, core_price)
+            price = core_price
+        await session.commit()
+        remaining_cores = 0
+        if currency == 'cores':
+            _, core_inv = await _core_stock(session, player.id)
+            remaining_cores = core_inv.quantity if core_inv else 0
+        await publish_event('buy_technique', vk_id, {
+            'technique': skill_key, 'currency': currency, 'price': price,
+        })
+        return PavilionBuyResult(PavilionStatus.OK, player, item.name, currency, price, remaining_cores)

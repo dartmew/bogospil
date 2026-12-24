@@ -15,6 +15,18 @@ from app.adapters.vkbot.keyboards import (
 )
 
 
+def _passive_effect_log(turn: combat.BattleTurn) -> str:
+    '''Строки о сработавших пассивках и горении.'''
+    lines = []
+    if turn.burn_damage:
+        lines.append(f'🔥 Горение: −{turn.burn_damage} HP цели.')
+    if turn.retaliation_damage:
+        lines.append(f'↩️ Ответная тяжесть: −{turn.retaliation_damage} HP цели.')
+    if turn.counter_damage:
+        lines.append(f'🌀 Ответ из тени: −{turn.counter_damage} HP цели.')
+    return ('\n' + '\n'.join(lines)) if lines else ''
+
+
 @bot.on.message(text='Атаковать')
 async def attack_handler(message: Message) -> None:
     turn = await combat.do_attack(message.from_id)
@@ -26,6 +38,7 @@ async def attack_handler(message: Message) -> None:
     log = format_attack(turn.player_hit, 'Ты', 'Атака', turn.monster.name)
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    log += _passive_effect_log(turn)
 
     await send_turn_result(message, turn, log)
 
@@ -49,6 +62,7 @@ async def use_skill_button_handler(message: Message) -> None:
     log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    log += _passive_effect_log(turn)
 
     await send_turn_result(message, turn, log)
 

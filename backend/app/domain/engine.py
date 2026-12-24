@@ -1,5 +1,5 @@
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.domain import combat
 from app.domain.monster import Monster
@@ -17,6 +17,9 @@ class Combatant:
     armor: float
     penetration: float = 0.0
     luck: float = 0.0
+    crit_multiplier: float = 1.5
+    burn_turns: int = 0
+    burn_damage: int = 0
     is_guardian: bool = False
     archetype_key: str = ''
 
@@ -39,6 +42,8 @@ class PlayerStats:
     armor: float = 0.0
     penetration: float = 0.0
     hp_bonus_percent: float = 0.0
+    crit_damage_bonus: float = 0.0
+    passives: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -74,6 +79,7 @@ def player_to_combatant(player: PlayerStats) -> Combatant:
         armor=player.armor,
         penetration=player.penetration,
         luck=player.luck,
+        crit_multiplier=1.5 + player.crit_damage_bonus,
     )
 
 
@@ -87,6 +93,6 @@ def roll_attack(attacker: Combatant, defender: Combatant, rng: random.Random | N
     base = attacker.damage * rng.uniform(0.85, 1.15)
     crit = rng.random() < combat.crit_chance(attacker.luck)
     if crit:
-        base *= 1.5
+        base *= attacker.crit_multiplier
     damage = combat.damage_after_mitigation(base, defender.armor, attacker.penetration)
     return AttackResult(hit=True, damage=round(damage), crit=crit)

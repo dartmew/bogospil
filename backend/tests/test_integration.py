@@ -3,13 +3,16 @@ import random
 
 from sqlalchemy import select
 
-from app.application import shop
+from app.application import pavilion, shop
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
-from app.application.combat import do_attack, start_battle_from_event, start_mimic_battle
-from app.application.combat_stats import to_combat_stats
-from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
+from app.application.combat import do_attack, start_battle_from_event, start_mimic_battle, use_skill
+from app.application.combat_stats import get_player_passive_bonuses, to_combat_stats
+from app.application.inventory import (
+    INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
+)
 from app.application.players import get_or_create_player
-from app.application.statuses import ShopStatus
+from app.application.statuses import PavilionStatus, ShopStatus
+from app.domain.engine import Combatant
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session, engine
@@ -214,6 +217,102 @@ def test_shop_sell_missing_item(db_ready):
     run_test(scenario)
 
 
+def test_pavilion_view_has_all_books_in_four_paths(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        view = await pavilion.get_pavilion_view(TEST_VK_ID)
+        assert len(view.offers) == 15
+        assert {offer.category for offer in view.offers} == set(pavilion.TECHNIQUE_CATEGORIES)
+        assert len([o for o in view.offers if o.category == 'general']) == 6
+        mage = await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')
+        assert {offer.key for offer in mage.offers} == {'fireball', 'living_fire', 'smoke_trail'}
+        assert all(offer.gold_price > 0 and offer.core_price > 0 for offer in view.offers)
+        assert next(offer for offer in view.offers if offer.key == 'power_strike').owned == 1
+    run_test(scenario)
+
+
+def test_pavilion_buy_technique_for_gold(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 250
+            await session.commit()
+        offers = (await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')).offers
+        offer = next(offer for offer in offers if offer.key == 'fireball')
+
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'gold')
+
+        assert result.status == PavilionStatus.OK
+        assert result.price == 220
+        assert result.player.gold == 30
+        assert (await _inventory(player.id))['book_fireball'] == 1
+
+        again = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'gold')
+        assert again.status == PavilionStatus.NOT_ENOUGH_GOLD
+        assert again.player.gold == 30
+        assert (await _inventory(player.id))['book_fireball'] == 1
+    run_test(scenario)
+
+
+def test_pavilion_buy_technique_for_beast_cores(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            core = await _item_by_key(session, 'beast_core')
+            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=30))
+            await session.commit()
+        offers = (await pavilion.get_pavilion_view(TEST_VK_ID, 'rogue')).offers
+        offer = next(offer for offer in offers if offer.key == 'quick_stab')
+
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'cores')
+
+        assert result.status == PavilionStatus.OK
+        assert result.price == 25
+        assert result.remaining_cores == 5
+        assert await get_beast_core_count(TEST_VK_ID) == 5
+        assert (await _inventory(player.id))['book_quick_stab'] == 1
+
+        again = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'cores')
+        assert again.status == PavilionStatus.NOT_ENOUGH_CORES
+        assert await get_beast_core_count(TEST_VK_ID) == 5
+    run_test(scenario)
+
+
+def test_pavilion_full_backpack_does_not_charge(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 500
+            existing = (await session.execute(
+                select(InventoryItem.item_id).where(InventoryItem.player_id == player.id)
+            )).scalars().all()
+            candidates = (await session.execute(
+                select(Item).where(Item.id.notin_(existing)).order_by(Item.id)
+            )).scalars().all()
+            core = next(item for item in candidates if item.key == 'beast_core')
+            others = [item for item in candidates if item.key not in ('beast_core', 'book_fireball')]
+            for item in others[:INVENTORY_CAPACITY - len(existing) - 1]:
+                session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
+            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=100))
+            await session.commit()
+        offers = (await pavilion.get_pavilion_view(TEST_VK_ID)).offers
+        offer = next(offer for offer in offers if offer.key == 'fireball')
+
+        for currency in ('gold', 'cores'):
+            result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, currency)
+            assert result.status == PavilionStatus.INVENTORY_FULL
+        assert (await get_or_create_player(TEST_VK_ID)).gold == 500
+        assert await get_beast_core_count(TEST_VK_ID) == 100
+        assert 'book_fireball' not in await _inventory(player.id)
+    run_test(scenario)
+
+
 def test_combat_stats_equipment_and_passive(db_ready):
     async def scenario():
         player = await get_or_create_player(TEST_VK_ID)
@@ -227,6 +326,25 @@ def test_combat_stats_equipment_and_passive(db_ready):
             stats = await to_combat_stats(session, player)
             assert stats.weapon_damage == 5        # sword_t1: damage 5
             assert stats.hp_bonus_percent == 10.0  # toughness: +10% HP
+    run_test(scenario)
+
+
+def test_passive_bonuses_are_read_for_events(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            bully = (await session.execute(select(Skill).where(Skill.key == 'bully'))).scalar_one()
+            weak_spot = (await session.execute(select(Skill).where(Skill.key == 'weak_spot'))).scalar_one()
+            session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=0, skill_id=bully.id))
+            session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=1, skill_id=weak_spot.id))
+            await session.commit()
+
+            stats = await to_combat_stats(session, player)
+            assert stats.crit_damage_bonus == 0.25
+            assert stats.passives['encounter_bonus_percent'] == 25
+        bonuses = await get_player_passive_bonuses(TEST_VK_ID)
+        assert bonuses['encounter_bonus_percent'] == 25
+        assert bonuses['crit_damage_bonus'] == 0.25
     run_test(scenario)
 
 
@@ -249,4 +367,41 @@ def test_battle_flow_mimic_from_chest(db_ready, redis_ready):
         assert stored is not None and stored.name == 'Мимик'
         turn = await do_attack(TEST_VK_ID)
         assert turn.player_hit is not None
+    run_test(scenario)
+
+
+def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.accuracy = 100
+            fire = (await session.execute(select(Skill).where(Skill.key == 'fireball'))).scalar_one()
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=fire.id))
+            await session.commit()
+            fire_id = fire.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+
+        random.seed(7)
+        turn = await use_skill(TEST_VK_ID, fire_id)
+        assert turn.player_hit.hit is True
+        assert turn.player_hit.damage > 0
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.burn_turns == 2
+        assert after_cast.burn_damage > 0
+        assert after_cast.hp == 500 - turn.player_hit.damage
+
+        blocked = await use_skill(TEST_VK_ID, fire_id)
+        assert blocked.on_cooldown is True
+        assert blocked.cooldown_remaining == 2
+
+        next_turn = await do_attack(TEST_VK_ID)
+        assert next_turn.burn_damage == after_cast.burn_damage
+        after_tick = await BattleRepository().get(TEST_VK_ID)
+        assert after_tick.burn_turns == 1
     run_test(scenario)

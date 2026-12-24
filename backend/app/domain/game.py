@@ -4,13 +4,17 @@ from app.domain import combat
 from app.domain.engine import (
     AttackResult, Combatant, PlayerStats, monster_to_combatant, player_to_combatant, roll_attack,
 )
-from app.domain.events import ALL_EVENTS, EventResult, ResearchEvent
+from app.domain.events import ALL_EVENTS, EventResult, ResearchEvent, ThiefEvent
 from app.domain.monster import Archetype, generate_monster, generate_guardian, generate_mimic
 
 
-def pick_event(rng: random.Random | None = None) -> ResearchEvent:
+def pick_event(rng: random.Random | None = None, encounter_bonus_percent: float = 0) -> ResearchEvent:
+    '''Случайное событие исследования. Забияка повышает вес события-встречи.'''
     rng = rng or random.Random()
-    weights = [cls.weight for cls in ALL_EVENTS]
+    weights = [
+        cls.weight * (1 + encounter_bonus_percent / 100) if cls.key == 'attack' else cls.weight
+        for cls in ALL_EVENTS
+    ]
     event_cls = rng.choices(ALL_EVENTS, weights=weights, k=1)[0]
     return event_cls()
 
@@ -26,6 +30,8 @@ def resolve_event(stats: PlayerStats, gold: int, event: ResearchEvent,
                   option_index: int = 0, rng: random.Random | None = None) -> tuple[EventResult, int, int]:
     rng = rng or random.Random()
     result = event.resolve(rng, gold=gold, option_index=option_index)
+    if isinstance(event, ThiefEvent) and result.gold_delta < 0 and (stats.passives or {}).get('purse_guard'):
+        result = EventResult(text='Зверёк попытался срезать кошель, но оберег удержал его на месте. Золото цело.')
     hp_max = combat.max_hp(stats.endurance, stats.trauma_count, stats.hp_bonus_percent)
     new_gold = max(0, gold + result.gold_delta)
     new_hp = max(0, min(stats.hp + result.hp_delta, hp_max))
@@ -47,27 +53,91 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
     if rng.random() >= combat.hit_chance(attacker.accuracy, monster.agility):
         return AttackResult(hit=False, damage=0, crit=False), monster.hp
 
-    skill_mult = combat.skill_power_multiplier(stats.concentration)
+    if 'power' not in effects:
+        # Совместимость со старыми/тестовыми эффектами: плоский урон и множитель атаки.
+        skill_mult = combat.skill_power_multiplier(stats.concentration)
+        if 'damage' in effects:
+            base = effects['damage'] * skill_mult
+            crit = False
+        else:
+            mult = effects.get('damage_mult', 1)
+            base = attacker.damage * mult * rng.uniform(0.85, 1.15) * skill_mult
+            crit = rng.random() < combat.crit_chance(attacker.luck)
+            if crit:
+                base *= attacker.crit_multiplier
+        damage = round(combat.damage_after_mitigation(base, monster.armor, attacker.penetration))
+        return AttackResult(hit=True, damage=damage, crit=crit), max(0, monster.hp - damage)
 
-    if 'damage' in effects:
-        base = effects['damage'] * skill_mult
-        crit = False
+    power = effects['power']
+    p = stats.passives or {}
+    if power == 'attack':
+        base = combat.attack_power(stats.strength, stats.weapon_damage)
+    elif power == 'spell':
+        base = combat.spell_power(stats.concentration)
+        if monster.burn_turns > 0:
+            base *= 1 + p.get('burn_spell_bonus_percent', 0) / 100
+    elif power == 'agility':
+        base = combat.agility_power(stats.agility, stats.weapon_damage)
+    elif power == 'fortitude':
+        hp_max = combat.max_hp(stats.endurance, stats.trauma_count, stats.hp_bonus_percent)
+        base = combat.fortitude_power(hp_max, stats.armor)
     else:
-        mult = effects.get('damage_mult', 1)
-        base = attacker.damage * mult * rng.uniform(0.85, 1.15) * skill_mult
-        crit = rng.random() < combat.crit_chance(attacker.luck)
-        if crit:
-            base *= 1.5
+        raise ValueError(f'Неизвестный источник силы техники: {power}')
 
-    damage = combat.damage_after_mitigation(base, monster.armor, attacker.penetration)
-    return AttackResult(hit=True, damage=round(damage), crit=crit), max(0, monster.hp - round(damage))
+    base *= effects.get('power_mult', 1.0) * rng.uniform(0.85, 1.15)
+    crit_chance = combat.crit_chance(attacker.luck) + effects.get('crit_chance_bonus', 0) / 100
+    crit = rng.random() < min(0.95, crit_chance)
+    if crit:
+        base *= attacker.crit_multiplier
+
+    armor = monster.armor * (1 - effects.get('armor_ignore_percent', 0) / 100)
+    damage = round(combat.damage_after_mitigation(base, armor, attacker.penetration))
+    return AttackResult(hit=True, damage=damage, crit=crit), max(0, monster.hp - damage)
 
 
 def monster_attack(stats: PlayerStats, monster: Combatant,
                    rng: random.Random | None = None) -> tuple[AttackResult, int]:
     defender = player_to_combatant(stats)
     result = roll_attack(monster, defender, rng)
+    if result.hit:
+        p = stats.passives or {}
+        damage = result.damage
+        if monster.burn_turns > 0:
+            damage *= 1 - p.get('burn_damage_reduction_percent', 0) / 100
+        hp_max = combat.max_hp(stats.endurance, stats.trauma_count, stats.hp_bonus_percent)
+        if stats.hp * 2 < hp_max:
+            damage *= 1 - p.get('low_hp_damage_reduction_percent', 0) / 100
+        result = AttackResult(hit=True, damage=round(damage), crit=result.crit)
     return result, max(0, stats.hp - result.damage)
+
+
+def tick_burn(monster: Combatant) -> int:
+    '''Сжечь один заряд горения; вернуть нанесённый урон.'''
+    if monster.burn_turns <= 0 or monster.burn_damage <= 0:
+        return 0
+    damage = min(monster.hp, monster.burn_damage)
+    monster.hp -= damage
+    monster.burn_turns -= 1
+    if monster.burn_turns <= 0:
+        monster.burn_damage = 0
+    return damage
+
+
+def enemy_phase_passives(stats: PlayerStats, monster: Combatant,
+                         enemy_hit: AttackResult, player_hp: int) -> tuple[int, int]:
+    '''Ответная тяжесть/Ответ из тени. Возвращает (отражено, контрудар).'''
+    if player_hp <= 0 or monster.hp <= 0:
+        return 0, 0
+    p = stats.passives or {}
+    reflected = countered = 0
+    if enemy_hit.hit and p.get('retaliation_percent'):
+        reflected = round(enemy_hit.damage * p['retaliation_percent'] / 100)
+        monster.hp = max(0, monster.hp - reflected)
+    elif not enemy_hit.hit and p.get('dodge_counter_percent'):
+        base = combat.agility_power(stats.agility, stats.weapon_damage) * p['dodge_counter_percent'] / 100
+        countered = round(combat.damage_after_mitigation(base, monster.armor, stats.penetration))
+        monster.hp = max(0, monster.hp - countered)
+    return reflected, countered
 
 
 def try_flee(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
@@ -103,17 +173,17 @@ def action_delay(satiety: int) -> int:
 LOOT_TABLES = {
     'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10),
                 ('beast_core', 10), ('herb_blood_root', 8), ('moon_dew', 4),
-                ('book_strength_bonus', 5), ('book_toughness', 5)],
+                ('book_toughness', 5), ('book_retaliation', 5)],
     'runner':  [('potion_hp', 30), ('perennial_seed', 40), ('beast_core', 15), ('sword_t1', 15),
                 ('meat', 25), ('herb_spirit_grass', 10),
-                ('book_agility_bonus', 5), ('book_luck_bonus', 5)],
+                ('book_shadow_reply', 5), ('book_weak_spot', 5)],
     'shooter': [('beast_core', 30), ('potion_hp', 30), ('perennial_seed', 20), ('body_t1', 20),
                 ('meat', 10), ('herb_moonflower', 10), ('moon_dew', 5),
-                ('book_accuracy_bonus', 5), ('book_armor_bonus', 5)],
+                ('book_living_fire', 5), ('book_smoke_trail', 5)],
     'guardian': [('sword_t2', 25), ('body_t2', 25), ('potion_hp', 25), ('potion_hp_t2', 15), ('antidote', 10),
                  ('book_power_strike', 10), ('book_fireball', 10), ('book_quick_stab', 10)],
     'mimic':   [('potion_hp', 25), ('beast_core', 20), ('perennial_seed', 15), ('sword_t1', 12), ('body_t1', 12),
-                ('herb_moonflower', 10), ('moon_dew', 6), ('book_toughness', 5), ('book_agility_bonus', 5)],
+                ('herb_moonflower', 10), ('moon_dew', 6), ('book_toughness', 5), ('book_shadow_reply', 5)],
 }
 
 ITEM_TIERS = {

@@ -70,16 +70,24 @@ def test_new_potions_materials_and_drops():
 def test_skill_names_are_mapped():
     names = {s['key']: s['name'] for s in seed.SKILLS}
     assert names == {
-        'power_strike': 'Рассекающий Меч',
-        'fireball': 'Огненный Талисман',
-        'quick_stab': 'Удар-Молния',
-        'toughness': 'Закалка Тела',
-        'strength_bonus': 'Культивация Ци',
-        'agility_bonus': 'Шаг Ветра',
-        'accuracy_bonus': 'Прозрение',
-        'luck_bonus': 'Судьба',
-        'armor_bonus': 'Железная Кожа',
+        'power_strike': 'Мощный удар',
+        'crosswind': 'Косой ветер',
+        'fireball': 'Пламя меридианов',
+        'quick_stab': 'Удар из тени',
+        'earth_weight': 'Тяжесть земли',
+        'toughness': 'Закалка тела',
+        'purse_guard': 'Оберег кошеля',
+        'bully': 'Забияка',
+        'quiet_rest': 'Тихий привал',
+        'living_fire': 'Живой огонь',
+        'smoke_trail': 'Дымный след',
+        'weak_spot': 'Слабое место',
+        'shadow_reply': 'Ответ из тени',
+        'retaliation': 'Ответная тяжесть',
+        'stone_stamina': 'Каменная стойкость',
     }
+    assert sum(s['slot_type'] == 'active' for s in seed.SKILLS) == 5
+    assert sum(s['slot_type'] == 'passive' for s in seed.SKILLS) == 10
 
 
 def test_event_texts_are_mapped():

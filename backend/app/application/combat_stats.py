@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.domain.engine import PlayerStats
 from app.domain.monster import Archetype as DomainArchetype
+from app.infrastructure.db import async_session
 from app.infrastructure.models import (
     Archetype as ORMArchetype, EquipmentSlot, Item, Player, Skill, SkillSlot,
 )
@@ -19,15 +20,31 @@ PASSIVE_STAT_KEYS = {
     'hp_bonus_percent': 'hp_bonus_percent',
 }
 
+PASSIVE_EXTRA_KEYS = (
+    'crit_damage_bonus',
+    'burn_spell_bonus_percent',
+    'burn_damage_reduction_percent',
+    'dodge_counter_percent',
+    'retaliation_percent',
+    'low_hp_damage_reduction_percent',
+    'encounter_bonus_percent',
+    'purse_guard',
+    'quiet_rest',
+)
+
 
 def passive_bonuses(skill_effects: list[dict]) -> dict:
     '''Суммирует бонусы пассивных навыков по списку их effects.'''
     out = {'strength': 0, 'agility': 0, 'luck': 0, 'accuracy': 0, 'armor': 0, 'hp_bonus_percent': 0.0}
+    out.update({key: 0.0 for key in PASSIVE_EXTRA_KEYS})
     for fx in skill_effects:
         fx = fx or {}
         for key, target in PASSIVE_STAT_KEYS.items():
             if key in fx:
                 out[target] += fx[key]
+        for key in PASSIVE_EXTRA_KEYS:
+            if key in fx:
+                out[key] += fx[key]
     return out
 
 
@@ -80,7 +97,23 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
         armor=b['armor'] + p['armor'],
         penetration=b['penetration'],
         hp_bonus_percent=p['hp_bonus_percent'],
+        crit_damage_bonus=p['crit_damage_bonus'],
+        passives=p,
     )
+
+
+async def get_player_passive_bonuses(vk_id: int) -> dict:
+    '''Активные пассивные эффекты игрока (для событий и исследования).'''
+    async with async_session() as session:
+        player = (await session.execute(select(Player).where(Player.vk_id == vk_id))).scalar_one_or_none()
+        if player is None:
+            return passive_bonuses([])
+        rows = (await session.execute(
+            select(Skill.effects)
+            .join(SkillSlot, SkillSlot.skill_id == Skill.id)
+            .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'passive')
+        )).all()
+        return passive_bonuses([effects or {} for (effects,) in rows])
 
 
 async def passive_hp_bonus(session, player_id: int) -> float:

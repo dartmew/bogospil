@@ -3,6 +3,7 @@ import asyncio
 from vkbottle.bot import Message
 
 from app.application import players, progression
+from app.application.combat_stats import get_player_passive_bonuses
 from app.application.statuses import RestStatus
 from app.domain.game import pick_event
 from app.adapters.vkbot.art import event_attachment, location_attachment, random_tower_attachment
@@ -113,7 +114,8 @@ async def research_handler(message: Message) -> None:
     player, delay = result
     await message.answer(f'Исследование, подождите… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
     await asyncio.sleep(delay)
-    event = pick_event()
+    passives = await get_player_passive_bonuses(message.from_id)
+    event = pick_event(encounter_bonus_percent=passives.get('encounter_bonus_percent', 0))
     if event.options:
         await progression.set_event_pending(message.from_id)
         kb = event_keyboard(event)

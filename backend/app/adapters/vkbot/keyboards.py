@@ -107,6 +107,26 @@ def alchemy_keyboard(can_smelt: bool) -> str:
     return kb.get_json()
 
 
+def pavilion_home_keyboard(category_titles: list[str]) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    for title in category_titles:
+        kb.add(Text(title), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('В Квартал сект'))
+    return kb.get_json()
+
+
+def pavilion_category_keyboard(offer_names: list[str]) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    for name in offer_names:
+        kb.add(Text(f'Купить за золото: {name}'), color=KeyboardButtonColor.PRIMARY)
+        kb.add(Text(f'Купить за ядра: {name}'), color=KeyboardButtonColor.PRIMARY)
+        kb.row()
+    kb.add(Text('Назад в Павильон'))
+    kb.add(Text('В Квартал сект'))
+    return kb.get_json()
+
+
 def floor_keyboard(player: Player) -> str:
     can_go_up = player.current_floor < player.max_floor
     can_go_down = player.current_floor > 1

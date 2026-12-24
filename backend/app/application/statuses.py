@@ -52,3 +52,11 @@ class ShopStatus(StrEnum):
     INVENTORY_FULL = 'inventory_full'
     NOT_FOUND = 'not_found'
     NOT_IN_INVENTORY = 'not_in_inventory'
+
+
+class PavilionStatus(StrEnum):
+    OK = 'ok'
+    NOT_ENOUGH_GOLD = 'not_enough_gold'
+    NOT_ENOUGH_CORES = 'not_enough_cores'
+    INVENTORY_FULL = 'inventory_full'
+    NOT_FOUND = 'not_found'
