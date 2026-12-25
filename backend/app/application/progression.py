@@ -7,6 +7,7 @@ from app.application.statuses import ActionStatus, RestStatus
 from app.domain import combat
 from app.domain.engine import Combatant
 from app.infrastructure.action_repository import ActionRepository
+from app.infrastructure.ascent_repository import AscentRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
@@ -69,6 +70,15 @@ async def is_battling(vk_id: int) -> bool:
     return await BattleRepository().get(vk_id) is not None
 
 
+async def is_ascent_offered(vk_id: int) -> bool:
+    '''Ждёт ли игрока предложение подняться после победы над Хранителем.'''
+    return await AscentRepository().is_pending(vk_id)
+
+
+async def clear_ascent_offer(vk_id: int) -> None:
+    await AscentRepository().clear(vk_id)
+
+
 async def get_battle(vk_id: int) -> tuple[Player, Combatant] | None:
     '''Возвращает (player, monster) для активного боя, или None.'''
     monster = await BattleRepository().get(vk_id)
@@ -85,6 +95,7 @@ async def move_up(vk_id: int) -> tuple[bool, Player]:
         if moved:
             player.current_floor += 1
             await session.commit()
+            await AscentRepository().clear(vk_id)
             await GuardianRepository().reset(vk_id)
             await publish_event('move_up', vk_id, {'floor': player.current_floor})
         return moved, player
@@ -98,6 +109,7 @@ async def move_down(vk_id: int) -> tuple[bool, Player]:
         if moved:
             player.current_floor -= 1
             await session.commit()
+            await AscentRepository().clear(vk_id)
             await publish_event('move_down', vk_id, {'floor': player.current_floor})
         return moved, player
 

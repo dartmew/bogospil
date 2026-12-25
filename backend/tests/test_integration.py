@@ -5,15 +5,20 @@ from sqlalchemy import select
 
 from app.application import pavilion, progression, shop
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
-from app.application.combat import do_attack, start_battle_from_event, start_mimic_battle, use_skill
+from app.application.combat import (
+    _victory, do_attack, start_battle_from_event, start_mimic_battle, start_rest_ambush, use_skill,
+)
 from app.application.combat_stats import get_player_passive_bonuses, to_combat_stats
 from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
 )
 from app.application.players import get_or_create_player
 from app.application.statuses import PavilionStatus, RestStatus, ShopStatus
+from app.adapters.vkbot.art import art_attachment
+from app.adapters.vkbot.handlers import movement as movement_handlers
 from app.domain import game as game_domain
-from app.domain.engine import Combatant
+from app.domain.engine import AttackResult, Combatant
+from app.infrastructure.ascent_repository import AscentRepository
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.action_repository import ActionRepository
@@ -40,6 +45,7 @@ async def _cleanup_db() -> None:
     await SkillCooldownRepository().clear(TEST_VK_ID)
     await BattlePotionRepository().clear(TEST_VK_ID)
     await ActionRepository().clear(TEST_VK_ID)
+    await AscentRepository().clear(TEST_VK_ID)
 
 
 async def _dispose_pools() -> None:
@@ -479,4 +485,60 @@ def test_quiet_rest_allows_rest_even_at_full_hp(db_ready, redis_ready, monkeypat
         assert rested_player.hp == 45
         assert delay is None    # полное HP: бессрочный безопасный отдых
         assert await progression.is_busy(TEST_VK_ID) is True
+    run_test(scenario)
+
+
+class FakeVkMessage:
+    def __init__(self, text='Исследовать'):
+        self.from_id = TEST_VK_ID
+        self.text = text
+        self.answers = []
+
+    async def answer(self, text, keyboard=None, attachment=None, **kwargs):
+        self.answers.append((text, keyboard, attachment))
+
+
+def test_guardian_victory_offers_ascent_on_next_research(db_ready, redis_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            floor_before = stored.current_floor
+            guardian = Combatant(
+                name='Хранитель', hp=0, max_hp=1, damage=0, accuracy=0,
+                agility=0, armor=0, is_guardian=True, archetype_key='guardian',
+            )
+            turn = await _victory(session, TEST_VK_ID, stored, guardian, AttackResult(True, 1, False))
+            assert turn.victory is True
+            assert stored.max_floor == floor_before + 1
+
+        assert await progression.is_ascent_offered(TEST_VK_ID) is True
+
+        message = FakeVkMessage('Исследовать')
+        await movement_handlers.research_handler(message)
+        text, keyboard, attachment = message.answers[0]
+        assert 'Подняться' in text
+        assert keyboard == movement_handlers.ascent_offer_keyboard()
+        assert attachment == art_attachment('tower_up')
+
+        moved, player = await progression.move_up(TEST_VK_ID)
+        assert moved is True
+        assert player.current_floor == floor_before + 1
+        assert await progression.is_ascent_offered(TEST_VK_ID) is False
+    run_test(scenario)
+
+
+def test_rest_ambush_never_generates_guardian(db_ready, redis_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        for _ in range(20):
+            await GuardianRepository().increment(TEST_VK_ID)
+
+        player, monster = await start_rest_ambush(TEST_VK_ID)
+
+        assert monster.is_guardian is False
+        assert monster.archetype_key in {'brute', 'runner', 'shooter'}
+        assert await progression.is_battling(TEST_VK_ID) is True
     run_test(scenario)

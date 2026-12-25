@@ -16,7 +16,7 @@ from app.adapters.vkbot.handlers.common import (
 )
 from app.adapters.vkbot.helpers import battle_status, player_status
 from app.adapters.vkbot.keyboards import (
-    city_keyboard, death_keyboard, event_keyboard, floor_keyboard, rest_keyboard,
+    ascent_offer_keyboard, city_keyboard, death_keyboard, event_keyboard, floor_keyboard, rest_keyboard,
 )
 
 
@@ -120,12 +120,39 @@ async def down_handler(message: Message) -> None:
     )
 
 
+@bot.on.message(text='Подняться')
+async def ascend_from_offer_handler(message: Message) -> None:
+    '''Принять предложение подъёма после победы над Хранителем.'''
+    if await blocked_while_dead(message):
+        return
+    if await blocked_while_battling(message):
+        return
+    player = await players.get_or_create_player(message.from_id)
+    if not await progression.is_ascent_offered(message.from_id) or player.current_floor >= player.max_floor:
+        await progression.clear_ascent_offer(message.from_id)
+        await message.answer('Сейчас подниматься некуда.', keyboard=floor_keyboard(player))
+        return
+    await up_handler(message)
+
+
 @bot.on.message(text='Исследовать')
 async def research_handler(message: Message) -> None:
     if await blocked_while_dead(message):
         return
     if await blocked_while_battling(message):
         return
+    if await progression.is_ascent_offered(message.from_id):
+        if await blocked_while_busy(message):
+            return
+        player = await players.get_or_create_player(message.from_id)
+        if player.current_floor < player.max_floor:
+            await message.answer(
+                f'Хранитель этажа {player.current_floor} пал. Лестница ведёт на этаж {player.max_floor}.\n\nПодняться?',
+                keyboard=ascent_offer_keyboard(),
+                attachment=location_attachment('tower_up'),
+            )
+            return
+        await progression.clear_ascent_offer(message.from_id)
     result = await start_delayed_action(message, satiety_cost=1)
     if result is None:
         return
@@ -161,7 +188,7 @@ async def rest_handler(message: Message) -> None:
         )
         return
     if status == RestStatus.AMBUSH:
-        player, monster = await combat.start_battle_from_event(message.from_id)
+        player, monster = await combat.start_rest_ambush(message.from_id)
         await message.answer(
             f'Ты устраиваешься у костра… но не успеваешь сомкнуть глаз: из темноты выходит {monster.name}!\n\n'
             f'{await battle_status(player, monster)}',

@@ -147,6 +147,17 @@ def floor_keyboard(player: Player) -> str:
     )
 
 
+def ascent_offer_keyboard() -> str:
+    '''Клавиатура предложения подняться после победы над Хранителем.'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(Text('Подняться'), color=KeyboardButtonColor.POSITIVE)
+        .row()
+        .add(Text('Персонаж'))
+        .get_json()
+    )
+
+
 def event_keyboard(event: ResearchEvent) -> str:
     kb = Keyboard(inline=True)
     for i, option in enumerate(event.options):

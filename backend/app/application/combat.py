@@ -9,6 +9,7 @@ from app.application.inventory import _grant_loot
 from app.application.players import _get_or_create_player, get_or_create_player, apply_death_penalty
 from app.domain.engine import AttackResult, Combatant
 from app.domain.events import ALL_EVENTS, EventResult
+from app.infrastructure.ascent_repository import AscentRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
@@ -73,6 +74,16 @@ async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
 async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     '''Сражаться: начать бой.'''
     player, monster = await _generate_monster(vk_id)
+    await BattleRepository().save(vk_id, monster)
+    return player, monster
+
+
+async def start_rest_ambush(vk_id: int) -> tuple[Player, Combatant]:
+    '''Нападение при отдыхе: только обычный монстр, без Хранителя.'''
+    player = await get_or_create_player(vk_id)
+    async with async_session() as session:
+        orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
+        monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
     await BattleRepository().save(vk_id, monster)
     return player, monster
 
@@ -148,6 +159,8 @@ async def _victory(session, vk_id: int, player: Player, monster: Combatant,
     loot_lost = loot_lost or rolled_lost
     loot_name = ', '.join(loot_names)
     await session.commit()
+    if monster.is_guardian:
+        await AscentRepository().set(vk_id)
     await publish_event('victory', vk_id, {
         'monster': monster.name,
         'guardian': monster.is_guardian,
