@@ -20,8 +20,23 @@ for _category in ('locations', 'monsters', 'events', 'tower'):
             _ATTACHMENTS[_key] = _entry['attachment']
 
 
+TOWER_ART = (
+    'tower_ancient_grove_20101',
+    'tower_flower_field_20447',
+    'tower_crystal_cavern_20663',
+    'tower_mist_lake_20883',
+    'tower_ice_cavern_30101',
+    'tower_ice_cavern_30223',
+    'tower_lava_cavern_30331',
+    'tower_lava_cavern_30443',
+    'tower_root_cavern_30557',
+    'tower_root_cavern_30667',
+    'tower_waterfall_cavern_30773',
+    'tower_waterfall_cavern_30889',
+)
+
 EVENT_ART = {
-    'empty': ('empty_hall_1', 'empty_hall_2'),
+    'empty': TOWER_ART,
     'attack': ('ambush',),
     'chest': ('jade_chest',),
     'thief': ('thief_critter',),
@@ -42,23 +57,13 @@ LOCATION_ART = {
     'forge': ('forge',),
     'merchant_shop': ('merchant_shop',),
     'technique_pavilion': ('technique_pavilion',),
+    'rest_campfire': ('rest_campfire',),
+    'tower_entrance': ('tower_entrance',),
+    'tower_portal': ('tower_portal',),
+    'tower_up': ('tower_up',),
+    'tower_down': ('tower_down',),
     'arena': ('arena',),
 }
-
-TOWER_ART = (
-    'tower_ancient_grove_20101',
-    'tower_flower_field_20447',
-    'tower_crystal_cavern_20663',
-    'tower_mist_lake_20883',
-    'tower_ice_cavern_30101',
-    'tower_ice_cavern_30223',
-    'tower_lava_cavern_30331',
-    'tower_lava_cavern_30443',
-    'tower_root_cavern_30557',
-    'tower_root_cavern_30667',
-    'tower_waterfall_cavern_30773',
-    'tower_waterfall_cavern_30889',
-)
 
 MONSTER_ART = {
     'brute': ('stone_guardian',),
@@ -81,7 +86,10 @@ def _pick_variant(keys: tuple[str, ...], floor: int) -> str | None:
     return art_attachment(keys[(max(1, floor) - 1) % len(keys)])
 
 
-def event_attachment(event_key: str, floor: int = 1) -> str | None:
+def event_attachment(event_key: str, floor: int = 1, rng: random.Random | None = None) -> str | None:
+    if event_key == 'empty':
+        # «Пустой зал» получает случайный из 12 фонов Башни при каждом показе.
+        return random_tower_attachment(rng)
     return _pick_variant(EVENT_ART.get(event_key, ()), floor)
 
 

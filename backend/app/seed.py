@@ -95,6 +95,8 @@ LEGACY_ITEM_KEYS = {
     'artifact_stat': 'heavenly_core',
 }
 
+BOOK_TITLE_PREFIX = 'Книга техники: '
+
 LEGACY_SKILL_KEYS = {
     'strength_bonus': 'living_fire',
     'agility_bonus': 'smoke_trail',
@@ -165,7 +167,7 @@ async def seed():
             if exists is None:
                 session.add(Item(
                     key=book_key,
-                    name=f'秘籍: {skill.name}',
+                    name=f'{BOOK_TITLE_PREFIX}{skill.name}',
                     type='book',
                     rarity='rare',
                     tier=1,
@@ -174,7 +176,7 @@ async def seed():
                     description=f'{skill.description} Позволяет изучить технику «{skill.name}».',
                 ))
             else:
-                exists.name = f'秘籍: {skill.name}'
+                exists.name = f'{BOOK_TITLE_PREFIX}{skill.name}'
                 exists.effects = {'skill_id': skill.id}
                 exists.description = f'{skill.description} Позволяет изучить технику «{skill.name}».'
         await session.commit()

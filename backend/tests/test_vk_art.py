@@ -8,7 +8,7 @@ from app.domain.events import ALL_EVENTS
 def test_every_manifest_entry_has_vk_attachment():
     manifest = art.load_art_manifest()
     assert set(manifest) == {'locations', 'monsters', 'events', 'tower'}
-    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events', 'tower')] == [12, 9, 11, 12]
+    assert [len(manifest[k]) for k in ('locations', 'monsters', 'events', 'tower')] == [17, 9, 13, 12]
     attachments = []
     for category in manifest.values():
         for entry in category.values():
@@ -24,7 +24,6 @@ def test_all_events_have_art_for_both_variants():
         for floor in (1, 2):
             assert art.event_attachment(event.key, floor)
     assert art.event_attachment('attack', 1) == art.event_attachment('attack', 2)
-    assert art.event_attachment('empty', 1) != art.event_attachment('empty', 2)
     assert art.event_attachment('unknown') is None
 
 
@@ -41,7 +40,8 @@ def test_every_monster_archetype_and_guardian_have_art():
 def test_locations_have_art():
     for location in (
         'city', 'trade_row', 'sect_quarter', 'tavern', 'guild', 'chapel',
-        'alchemy_furnace', 'forge', 'merchant_shop', 'technique_pavilion', 'arena',
+        'alchemy_furnace', 'forge', 'merchant_shop', 'technique_pavilion', 'rest_campfire',
+        'tower_entrance', 'tower_portal', 'tower_up', 'tower_down', 'arena',
     ):
         assert art.location_attachment(location, 1)
     assert art.location_attachment('tower') is None
@@ -63,3 +63,16 @@ def test_tower_backgrounds_are_random_and_all_available():
     picks = {art.random_tower_attachment(random.Random(seed)) for seed in range(30)}
     assert picks <= available
     assert len(picks) > 1
+
+
+def test_empty_room_gets_random_tower_background():
+    available = {art.art_attachment(key) for key in art.TOWER_ART}
+    picks = {art.event_attachment('empty', rng=random.Random(seed)) for seed in range(30)}
+    assert picks <= available
+    assert len(picks) > 1
+    assert art.event_attachment('empty', rng=random.Random(7)) == art.event_attachment('empty', rng=random.Random(7))
+
+
+def test_death_and_resurrection_art_are_available():
+    assert art.art_attachment('death')
+    assert art.art_attachment('resurrection')

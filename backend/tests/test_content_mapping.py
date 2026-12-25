@@ -90,6 +90,13 @@ def test_skill_names_are_mapped():
     assert sum(s['slot_type'] == 'passive' for s in seed.SKILLS) == 10
 
 
+def test_skill_book_titles_have_no_chinese_characters():
+    assert seed.BOOK_TITLE_PREFIX == 'Книга техники: '
+    for skill in seed.SKILLS:
+        title = seed.BOOK_TITLE_PREFIX + skill['name']
+        assert not any('\u4e00' <= char <= '\u9fff' for char in title)
+
+
 def test_event_texts_are_mapped():
     assert 'пустой зал' in events.EmptyRoomEvent.description.lower()
     assert 'демонические звери' in events.AttackEvent.description.lower()

@@ -2,17 +2,19 @@ import asyncio
 
 from vkbottle.bot import Message
 
-from app.application import players, progression
+from app.application import combat, players, progression
 from app.application.combat_stats import get_player_passive_bonuses
 from app.application.statuses import RestStatus
 from app.domain.game import pick_event
-from app.adapters.vkbot.art import event_attachment, location_attachment, random_tower_attachment
+from app.adapters.vkbot.art import (
+    art_attachment, event_attachment, location_attachment, monster_attachment, random_tower_attachment,
+)
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import (
-    blocked_while_dead, blocked_while_battling, blocked_while_busy,
+    battle_kb, blocked_while_dead, blocked_while_battling, blocked_while_busy,
     start_delayed_action, complete_rest_after, _rest_tasks,
 )
-from app.adapters.vkbot.helpers import player_status
+from app.adapters.vkbot.helpers import battle_status, player_status
 from app.adapters.vkbot.keyboards import (
     city_keyboard, death_keyboard, event_keyboard, floor_keyboard, rest_keyboard,
 )
@@ -24,7 +26,7 @@ async def portal_handler(message: Message) -> None:
     status = await player_status(player)
     await message.answer(
         f'Ты входишь в Башню. За спиной захлопывается дверь.\nЭтаж {player.current_floor}\n\n{status}',
-        keyboard=floor_keyboard(player), attachment=random_tower_attachment(),
+        keyboard=floor_keyboard(player), attachment=location_attachment('tower_entrance'),
     )
 
 
@@ -38,7 +40,10 @@ async def return_to_city_handler(message: Message) -> None:
     if result is None:
         return
     player, delay = result
-    await message.answer(f'Открытие портала… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
+    await message.answer(
+        f'Открытие портала… \nСкорость: {player.satiety}%',
+        keyboard=floor_keyboard(player), attachment=location_attachment('tower_portal'),
+    )
     await asyncio.sleep(delay)
     await message.answer(
         'Ты возвращаешься на площадь Города Под Шпилем — последнего оплота Восходящих.',
@@ -53,14 +58,21 @@ async def up_handler(message: Message) -> None:
     if await blocked_while_battling(message):
         return
     player = await players.get_or_create_player(message.from_id)
+    tower_art = location_attachment('tower_up')
     if player.current_floor >= player.max_floor:
-        await message.answer('Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.', keyboard=floor_keyboard(player))
+        await message.answer(
+            'Путь наверх закрыт — победи Хранителя этажа, чтобы открыть его.',
+            keyboard=floor_keyboard(player), attachment=tower_art,
+        )
         return
     result = await start_delayed_action(message)
     if result is None:
         return
     player, delay = result
-    await message.answer(f'Поднимаешься… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
+    await message.answer(
+        f'Поднимаешься… \nСкорость: {player.satiety}%',
+        keyboard=floor_keyboard(player), attachment=tower_art,
+    )
     await asyncio.sleep(delay)
     moved, player = await progression.move_up(message.from_id)
     if moved:
@@ -81,14 +93,20 @@ async def down_handler(message: Message) -> None:
     if await blocked_while_battling(message):
         return
     player = await players.get_or_create_player(message.from_id)
+    tower_art = location_attachment('tower_down')
     if player.current_floor <= 1:
-        await message.answer('Ниже некуда — это первый этаж.', keyboard=floor_keyboard(player))
+        await message.answer(
+            'Ниже некуда — это первый этаж.', keyboard=floor_keyboard(player), attachment=tower_art,
+        )
         return
     result = await start_delayed_action(message)
     if result is None:
         return
     player, delay = result
-    await message.answer(f'Спускаешься… \nСкорость: {player.satiety}%', keyboard=floor_keyboard(player))
+    await message.answer(
+        f'Спускаешься… \nСкорость: {player.satiety}%',
+        keyboard=floor_keyboard(player), attachment=tower_art,
+    )
     await asyncio.sleep(delay)
     moved, player = await progression.move_down(message.from_id)
     if moved:
@@ -137,16 +155,29 @@ async def rest_handler(message: Message) -> None:
     if status == RestStatus.DEAD:
         remaining = await progression.death_remaining(message.from_id)
         minutes = (remaining + 59) // 60
-        await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
+        await message.answer(
+            f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.',
+            keyboard=death_keyboard(), attachment=art_attachment('death'),
+        )
         return
-    if status == RestStatus.FULL:
-        await message.answer('Ты и так полон сил.', keyboard=floor_keyboard(player))
+    if status == RestStatus.AMBUSH:
+        player, monster = await combat.start_battle_from_event(message.from_id)
+        await message.answer(
+            f'Ты устраиваешься у костра… но не успеваешь сомкнуть глаз: из темноты выходит {monster.name}!\n\n'
+            f'{await battle_status(player, monster)}',
+            keyboard=await battle_kb(message.from_id),
+            attachment=monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
+        )
         return
+    text = 'Ты устраиваешься у костра и закрываешь глаза…'
+    if delay is None:
+        text += ' Отдыхать можно сколько угодно — нажми «Прервать отдых», когда захочешь встать.'
     await message.answer(
-        'Ты устраиваешься у костра и закрываешь глаза…',
-        keyboard=rest_keyboard(), attachment=random_tower_attachment(),
+        text,
+        keyboard=rest_keyboard(), attachment=location_attachment('rest_campfire'),
     )
-    _rest_tasks[message.from_id] = asyncio.create_task(complete_rest_after(message.from_id, delay))
+    if delay is not None:
+        _rest_tasks[message.from_id] = asyncio.create_task(complete_rest_after(message.from_id, delay))
 
 
 @bot.on.message(text='Прервать отдых')

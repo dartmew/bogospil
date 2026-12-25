@@ -47,6 +47,26 @@
     "sect_quarter": {
       "file": "locations/sect_quarter_final.png",
       "attachment": "photo-241476326_457239103"
+    },
+    "rest_campfire": {
+      "file": "locations/rest_campfire_final.png",
+      "attachment": "photo-241476326_457239104"
+    },
+    "tower_entrance": {
+      "file": "locations/tower_entrance_final.png",
+      "attachment": "photo-241476326_457239105"
+    },
+    "tower_portal": {
+      "file": "locations/tower_portal_final.png",
+      "attachment": "photo-241476326_457239106"
+    },
+    "tower_up": {
+      "file": "locations/tower_up_final.png",
+      "attachment": "photo-241476326_457239109"
+    },
+    "tower_down": {
+      "file": "locations/tower_down_final.png",
+      "attachment": "photo-241476326_457239110"
     }
   },
   "monsters": {
@@ -131,6 +151,14 @@
     "ambush": {
       "file": "events/ambush_final.png",
       "attachment": "photo-241476326_457239092"
+    },
+    "death": {
+      "file": "events/death_final.png",
+      "attachment": "photo-241476326_457239107"
+    },
+    "resurrection": {
+      "file": "events/resurrection_final.png",
+      "attachment": "photo-241476326_457239108"
     }
   },
   "tower": {

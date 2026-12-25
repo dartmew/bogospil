@@ -3,7 +3,7 @@ import random
 
 from sqlalchemy import select
 
-from app.application import pavilion, shop
+from app.application import pavilion, progression, shop
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
 from app.application.combat import do_attack, start_battle_from_event, start_mimic_battle, use_skill
 from app.application.combat_stats import get_player_passive_bonuses, to_combat_stats
@@ -11,10 +11,12 @@ from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
 )
 from app.application.players import get_or_create_player
-from app.application.statuses import PavilionStatus, ShopStatus
+from app.application.statuses import PavilionStatus, RestStatus, ShopStatus
+from app.domain import game as game_domain
 from app.domain.engine import Combatant
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.battle_repository import BattleRepository
+from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.db import async_session, engine
 from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.models import EquipmentSlot, InventoryItem, Item, Player, Skill, SkillSlot
@@ -37,6 +39,7 @@ async def _cleanup_db() -> None:
     await GuardianRepository().reset(TEST_VK_ID)
     await SkillCooldownRepository().clear(TEST_VK_ID)
     await BattlePotionRepository().clear(TEST_VK_ID)
+    await ActionRepository().clear(TEST_VK_ID)
 
 
 async def _dispose_pools() -> None:
@@ -370,7 +373,7 @@ def test_battle_flow_mimic_from_chest(db_ready, redis_ready):
     run_test(scenario)
 
 
-def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready):
+def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready, monkeypatch):
     async def scenario():
         player = await get_or_create_player(TEST_VK_ID)
         async with async_session() as session:
@@ -387,7 +390,8 @@ def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready):
             accuracy=0, agility=0, armor=0, luck=0,
         ))
 
-        random.seed(7)
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
         turn = await use_skill(TEST_VK_ID, fire_id)
         assert turn.player_hit.hit is True
         assert turn.player_hit.damage > 0
@@ -404,4 +408,75 @@ def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready):
         assert next_turn.burn_damage == after_cast.burn_damage
         after_tick = await BattleRepository().get(TEST_VK_ID)
         assert after_tick.burn_turns == 1
+    run_test(scenario)
+
+
+def test_rest_ambush_triggers_on_successful_roll(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        assert player.hp == 45    # старт с полным здоровьем
+        monkeypatch.setattr(progression, 'roll_rest_ambush', lambda: True)
+
+        status, rested_player, delay = await progression.start_rest(TEST_VK_ID)
+
+        assert status == RestStatus.AMBUSH
+        assert delay == 0
+        assert rested_player.hp == 45
+        assert await progression.is_busy(TEST_VK_ID) is False
+        assert await progression.is_battling(TEST_VK_ID) is False
+    run_test(scenario)
+
+
+def test_rest_at_full_hp_is_indefinite_until_cancelled(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        assert player.hp == 45
+        monkeypatch.setattr(progression, 'roll_rest_ambush', lambda: False)
+
+        status, rested_player, delay = await progression.start_rest(TEST_VK_ID)
+
+        assert status == RestStatus.RESTING
+        assert rested_player.hp == 45
+        assert delay is None    # без таймера — пока игрок не прервёт отдых
+        assert await progression.is_busy(TEST_VK_ID) is True
+    run_test(scenario)
+
+
+def test_rest_at_partial_hp_heals_and_clears_busy(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.hp = 22
+            await session.commit()
+        monkeypatch.setattr(progression, 'roll_rest_ambush', lambda: False)
+
+        status, rested_player, delay = await progression.start_rest(TEST_VK_ID)
+
+        assert status == RestStatus.RESTING
+        assert rested_player.hp == 22
+        assert delay == 10    # 49% HP → 5 + (100−49)//10
+        restored = await progression.complete_rest(TEST_VK_ID)
+        assert restored.hp == 45
+        assert await progression.is_busy(TEST_VK_ID) is False
+    run_test(scenario)
+
+
+def test_quiet_rest_allows_rest_even_at_full_hp(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            quiet = (await session.execute(select(Skill).where(Skill.key == 'quiet_rest'))).scalar_one()
+            session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=0, skill_id=quiet.id))
+            await session.commit()
+        monkeypatch.setattr(progression, 'REST_AMBUSH_CHANCE', 1.0)
+
+        status, rested_player, delay = await progression.start_rest(TEST_VK_ID)
+
+        assert status == RestStatus.RESTING
+        assert rested_player.hp == 45
+        assert delay is None    # полное HP: бессрочный безопасный отдых
+        assert await progression.is_busy(TEST_VK_ID) is True
     run_test(scenario)

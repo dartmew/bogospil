@@ -4,6 +4,7 @@ from app.application import players
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.keyboards import adventure_keyboard, city_keyboard
+from app.seed import BOOK_TITLE_PREFIX
 
 
 WELCOME_TEXT = (
@@ -14,7 +15,7 @@ WELCOME_TEXT = (
     'В рюкзаке тебя ждёт стартовый набор:\n'
     '🗡️ Деревянный меч\n'
     '🧪 Зелье лечения ×2\n'
-    '📕 秘籍: Мощный удар\n\n'
+    f'📕 {BOOK_TITLE_PREFIX}Мощный удар\n\n'
     'Жми «К приключениям», чтобы войти в игру. И береги меч — он тебе ещё пригодится.'
 )
 

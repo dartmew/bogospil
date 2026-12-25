@@ -1,3 +1,4 @@
+from app.application import progression
 from app.application.combat_stats import passive_bonuses
 from app.domain import game
 from app.domain.engine import AttackResult, Combatant, PlayerStats
@@ -150,6 +151,12 @@ class OneValueRng:
 
     def random(self):
         return self.value
+
+
+def test_rest_ambush_chance_is_twenty_percent():
+    assert progression.REST_AMBUSH_CHANCE == 0.20
+    assert progression.roll_rest_ambush(OneValueRng(0.19)) is True
+    assert progression.roll_rest_ambush(OneValueRng(0.20)) is False
 
 
 def test_purse_guard_blocks_thief_gold_loss():

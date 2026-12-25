@@ -10,6 +10,7 @@ class RestStatus(StrEnum):
     DEAD = 'dead'
     FULL = 'full'
     RESTING = 'resting'
+    AMBUSH = 'ambush'
 
 
 class EatStatus(StrEnum):
