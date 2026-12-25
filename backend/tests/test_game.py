@@ -71,10 +71,32 @@ def test_try_flee_success():
 def test_resolve_chest_found():
     stats = make_stats()          # gold=0
     event = ChestEvent()
-    rng = FakeRng(0.0, 0.5)       # 0.0 < 0.5 → нашёл
+    rng = FakeRng(0.99, 0.0, 0.5)  # не мимик; 0.0 < 0.5 → нашёл
     result, new_gold, new_hp = game.resolve_event(stats, 0, event, rng=rng)
     assert result.gold_delta > 0
     assert new_gold == result.gold_delta
+
+
+def test_resolve_chest_mimic_starts_battle():
+    stats = make_stats()
+    event = ChestEvent()
+    result, new_gold, new_hp = game.resolve_event(stats, 100, event, rng=FakeRng(0.0))
+    assert result.start_battle is True
+    assert result.battle_monster == 'mimic'
+    assert 'мимик' in result.text.lower()
+    assert new_gold == 100
+    assert new_hp == stats.hp
+
+
+def test_resolve_chest_empty():
+    stats = make_stats()
+    event = ChestEvent()
+    rng = FakeRng(0.99, 0.9)       # не мимик; 0.9 >= 0.5 → пустой
+    result, new_gold, new_hp = game.resolve_event(stats, 0, event, rng=rng)
+    assert result.gold_delta == 0
+    assert result.start_battle is False
+    assert result.battle_monster is None
+    assert new_gold == 0
 
 
 def test_resolve_thief_steals():
@@ -108,6 +130,14 @@ def test_start_guardian_battle():
     assert monster.is_guardian is True
     assert monster.hp > 0
     assert monster.name.startswith('Хранитель')
+
+
+def test_start_mimic_battle():
+    monster = game.start_mimic_battle(1)
+    assert monster.name == 'Мимик'
+    assert monster.archetype_key == 'mimic'
+    assert monster.is_guardian is False
+    assert monster.hp > 0
 
 
 def test_try_sneak_success():

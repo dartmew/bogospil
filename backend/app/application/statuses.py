@@ -10,6 +10,7 @@ class RestStatus(StrEnum):
     DEAD = 'dead'
     FULL = 'full'
     RESTING = 'resting'
+    AMBUSH = 'ambush'
 
 
 class EatStatus(StrEnum):
@@ -44,3 +45,19 @@ class SmeltStatus(StrEnum):
     NOT_ENOUGH_CORES = 'not_enough_cores'
     INVENTORY_FULL = 'inventory_full'
     NO_RECIPE = 'no_recipe'
+
+
+class ShopStatus(StrEnum):
+    OK = 'ok'
+    NOT_ENOUGH_GOLD = 'not_enough_gold'
+    INVENTORY_FULL = 'inventory_full'
+    NOT_FOUND = 'not_found'
+    NOT_IN_INVENTORY = 'not_in_inventory'
+
+
+class PavilionStatus(StrEnum):
+    OK = 'ok'
+    NOT_ENOUGH_GOLD = 'not_enough_gold'
+    NOT_ENOUGH_CORES = 'not_enough_cores'
+    INVENTORY_FULL = 'inventory_full'
+    NOT_FOUND = 'not_found'

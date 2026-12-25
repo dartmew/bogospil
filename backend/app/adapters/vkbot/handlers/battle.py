@@ -6,12 +6,25 @@ from vkbottle.exception_factory.base_exceptions import VKAPIError
 
 from app.application import combat, economy, players, progression
 from app.application.statuses import PotionStatus
+from app.adapters.vkbot.art import monster_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import battle_kb, is_active_skill, send_turn_result
 from app.adapters.vkbot.helpers import battle_status, format_attack, player_status
 from app.adapters.vkbot.keyboards import (
     confirm_flee_keyboard, floor_keyboard, potions_keyboard,
 )
+
+
+def _passive_effect_log(turn: combat.BattleTurn) -> str:
+    '''Строки о сработавших пассивках и горении.'''
+    lines = []
+    if turn.burn_damage:
+        lines.append(f'🔥 Горение: −{turn.burn_damage} HP цели.')
+    if turn.retaliation_damage:
+        lines.append(f'↩️ Ответная тяжесть: −{turn.retaliation_damage} HP цели.')
+    if turn.counter_damage:
+        lines.append(f'🌀 Ответ из тени: −{turn.counter_damage} HP цели.')
+    return ('\n' + '\n'.join(lines)) if lines else ''
 
 
 @bot.on.message(text='Атаковать')
@@ -25,6 +38,7 @@ async def attack_handler(message: Message) -> None:
     log = format_attack(turn.player_hit, 'Ты', 'Атака', turn.monster.name)
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    log += _passive_effect_log(turn)
 
     await send_turn_result(message, turn, log)
 
@@ -48,6 +62,7 @@ async def use_skill_button_handler(message: Message) -> None:
     log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, 'Атака', 'Ты')
+    log += _passive_effect_log(turn)
 
     await send_turn_result(message, turn, log)
 
@@ -95,10 +110,10 @@ async def cancel_flee_handler(message: Message) -> None:
     await message.answer(await battle_status(player, monster), keyboard=await battle_kb(message.from_id))
 
 
-async def _safe_edit(event: MessageEvent, text: str, keyboard) -> None:
+async def _safe_edit(event: MessageEvent, text: str, keyboard, attachment: str | None = None) -> None:
     '''Редактирование сообщения; при flood control (код 9) — отправить новым сообщением.'''
     try:
-        await event.edit_message(text, keyboard=keyboard)
+        await event.edit_message(text, keyboard=keyboard, attachment=attachment)
     except VKAPIError:
         try:
             await bot.api.messages.send(
@@ -106,6 +121,7 @@ async def _safe_edit(event: MessageEvent, text: str, keyboard) -> None:
                 random_id=random.getrandbits(31),
                 message=text,
                 keyboard=keyboard,
+                attachment=attachment,
             )
         except VKAPIError:
             pass
@@ -155,6 +171,7 @@ async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None
             random_id=random.getrandbits(31),
             message=await battle_status(player, monster),
             keyboard=await battle_kb(vk_id),
+            attachment=monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
         )
     else:
         success, player, monster = await combat.try_sneak(vk_id)
@@ -173,12 +190,22 @@ async def _handle_attack(event: MessageEvent, vk_id: int, payload: dict) -> None
                 random_id=random.getrandbits(31),
                 message=f'{monster.name} заметил тебя!\n\n{bs}',
                 keyboard=await battle_kb(vk_id),
+                attachment=monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
             )
 
 
 async def _handle_resolve(event: MessageEvent, vk_id: int, payload: dict) -> None:
     '''Исход не-боевого события (не атака).'''
     result, player = await combat.resolve_and_apply(vk_id, payload['key'], payload.get('option', 0))
+    if result.start_battle:
+        player, monster = await combat.start_mimic_battle(vk_id)
+        await _safe_edit(
+            event,
+            f'{result.text}\n\n{await battle_status(player, monster)}',
+            await battle_kb(vk_id),
+            monster_attachment(monster.is_guardian, monster.archetype_key, player.current_floor),
+        )
+        return
     ps = await player_status(player)
     await _safe_edit(event, f'{result.text}\n\n{ps}', floor_keyboard(player))
 

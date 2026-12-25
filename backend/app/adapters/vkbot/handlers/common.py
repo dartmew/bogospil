@@ -5,6 +5,7 @@ from vkbottle.bot import Message
 
 from app.application import combat, players, progression
 from app.application.statuses import ActionStatus
+from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.helpers import battle_status, player_status
 from app.adapters.vkbot.keyboards import (
@@ -39,7 +40,7 @@ async def send_turn_result(message: Message, turn, log: str) -> None:
         await message.answer(f'{log}\n💀 Вы проиграли бой: {turn.monster.name}.')
         await message.answer(
             f'☠️ Ты погиб.\nСмерть оставила шрам - получена травма.\n{lost_line}Воскреснешь через 5 минут.',
-            keyboard=death_keyboard(),
+            keyboard=death_keyboard(), attachment=art_attachment('death'),
         )
         asyncio.create_task(resurrect_later(message.from_id))
     else:
@@ -60,12 +61,18 @@ async def blocked_while_dead(message: Message) -> bool:
     remaining = await progression.death_remaining(message.from_id)
     if remaining is not None:
         minutes = (remaining + 59) // 60
-        await message.answer(f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.', keyboard=death_keyboard())
+        await message.answer(
+            f'☠️ Ты мёртв. Воскреснешь через {minutes} мин.',
+            keyboard=death_keyboard(), attachment=art_attachment('death'),
+        )
         return True
     revived = await progression.resurrect_player(message.from_id)
     if revived is not None:
         status = await player_status(revived)
-        await message.answer(f'✨ Ты воскрес!\n\n{status}', keyboard=floor_keyboard(revived))
+        await message.answer(
+            f'✨ Ты воскрес!\n\n{status}',
+            keyboard=floor_keyboard(revived), attachment=art_attachment('resurrection'),
+        )
     return False
 
 
@@ -106,19 +113,21 @@ async def start_delayed_action(message: Message, satiety_cost: int = 0):
 
 
 async def complete_rest_after(vk_id: int, delay: int) -> None:
+    '''Таймер отдыха при неполном HP: по истечении восстановить HP.'''
+    player = None
     try:
         await asyncio.sleep(delay)
         player = await progression.complete_rest(vk_id)
     except asyncio.CancelledError:
-        _rest_tasks.pop(vk_id, None)
         return
-    _rest_tasks.pop(vk_id, None)
+    finally:
+        _rest_tasks.pop(vk_id, None)
     if player is not None:
         status = await player_status(player)
         await bot.api.messages.send(
             user_id=vk_id,
             random_id=random.getrandbits(31),
-            message=f'Тебе стало лучше.\n\n{status}',
+            message=f'Ты отдохнул у костра.\n\n{status}',
             keyboard=floor_keyboard(player),
         )
 
@@ -133,4 +142,5 @@ async def resurrect_later(vk_id: int, seconds: int = 300) -> None:
             random_id=random.getrandbits(31),
             message=f'✨ Ты воскрес!\n\n{status}',
             keyboard=floor_keyboard(player),
+            attachment=art_attachment('resurrection'),
         )

@@ -11,10 +11,9 @@ from app.adapters.rest.schemas import (
     SkillOut, SkillSlotOut,
 )
 from app.application.combat_stats import to_combat_stats
-from app.application.alchemy import smelt_beast_cores
 from app.application.economy import consume_item
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
-from app.application.statuses import PotionStatus, SmeltStatus
+from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
 
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
@@ -31,16 +30,7 @@ SLOT_TO_TYPE = {
     'ring2': 'ring',
 }
 
-SHOP_PRICES = {'potion_hp': 15}
-
-
-RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
-
 EQUIPMENT_SLOTS = ['weapon', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2']
-
-
-def _sell_price(item: Item) -> int:
-    return 10 * item.tier * RARITY_MULTIPLIER.get(item.rarity, 1)
 
 
 router = APIRouter(prefix='/players', tags=['players'])
@@ -272,21 +262,6 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
         return {'status': 'ok'}
 
 
-@router.post('/inventory/{item_id}/sell')
-async def sell_item(item_id: int, vk_id: int = Depends(get_vk_user)):
-    async with async_session() as session:
-        player = await _get_player_or_404(session, vk_id)
-        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
-        if item is None:
-            raise HTTPException(status_code=404, detail='Item not found')
-        price = _sell_price(item)
-        if not await remove_item_from_inventory(session, player.id, item_id):
-            raise HTTPException(status_code=404, detail='Item not in inventory')
-        player.gold += price
-        await session.commit()
-        return {'status': 'ok', 'price': price, 'gold': player.gold}
-
-
 @router.post('/inventory/{item_id}/drop')
 async def drop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
@@ -329,52 +304,3 @@ async def use_item(item_id: int, stat: str | None = None, vk_id: int = Depends(g
             'status': 'ok', 'hp': player.hp, 'max_hp': r.max_hp,
             'stat': r.stat, 'stat_value': r.stat_value,
         }
-
-
-@router.post('/alchemy/smelt-core')
-async def smelt_core(vk_id: int = Depends(get_vk_user)):
-    '''Алхимическая печь: 50 Ядер зверя → шанс 30% получить Небесное ядро.'''
-    r = await smelt_beast_cores(vk_id)
-    if r.status == SmeltStatus.NOT_ENOUGH_CORES:
-        raise HTTPException(status_code=400, detail='Need 50 beast cores')
-    if r.status == SmeltStatus.INVENTORY_FULL:
-        raise HTTPException(status_code=400, detail='Inventory full')
-    if r.status == SmeltStatus.NO_RECIPE:
-        raise HTTPException(status_code=500, detail='Recipe unavailable')
-    return {
-        'status': 'ok', 'success': r.success, 'consumed': r.consumed, 'returned': r.returned,
-        'gained': r.gained, 'remaining_cores': r.remaining_cores,
-    }
-
-
-@router.get('/shop/catalog')
-async def shop_catalog():
-    async with async_session() as session:
-        items = (await session.execute(
-            select(Item).where(Item.key.in_(SHOP_PRICES.keys()))
-        )).scalars().all()
-        return {'items': [
-            {'item': ItemOut.model_validate(i), 'price': SHOP_PRICES[i.key]}
-            for i in items
-        ]}
-
-
-@router.post('/shop/buy/{item_id}')
-async def buy_shop_item(item_id: int, vk_id: int = Depends(get_vk_user)):
-    async with async_session() as session:
-        player = await _get_player_or_404(session, vk_id)
-
-        item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
-        if item is None or item.key not in SHOP_PRICES:
-            raise HTTPException(status_code=404, detail='Item not in shop')
-
-        price = SHOP_PRICES[item.key]
-        if player.gold < price:
-            raise HTTPException(status_code=400, detail='Not enough gold')
-
-        player.gold -= price
-
-        if not await add_item_to_inventory(session, player.id, item):
-            raise HTTPException(status_code=400, detail='Inventory full')
-        await session.commit()
-        return {'status': 'ok', 'gold': player.gold}

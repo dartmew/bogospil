@@ -141,20 +141,6 @@ def test_equip_wrong_type_400(db_ready):
     run_test(scenario)
 
 
-def test_sell_item(db_ready):
-    async def scenario():
-        player = await get_or_create_player(TEST_VK_ID)
-        gold_before = player.gold
-        sword_id = await _item_id('sword_t1')
-        async with _client() as c:
-            r = await c.post(f'/players/inventory/{sword_id}/sell', params={'vk_user_id': TEST_VK_ID})
-            assert r.status_code == 200
-            body = r.json()
-            assert body['price'] > 0
-            assert body['gold'] == gold_before + body['price']
-    run_test(scenario)
-
-
 def test_drop_item_404(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
@@ -202,33 +188,6 @@ def test_use_heavenly_core_requires_stat_choice(db_ready):
             assert r.json()['strength'] == 6
             inv = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
             assert all(i['item']['key'] != 'heavenly_core' for i in inv.json()['inventory'])
-    run_test(scenario)
-
-
-def test_shop_buy_not_enough_gold_400(db_ready):
-    async def scenario():
-        await get_or_create_player(TEST_VK_ID)   # gold = 0
-        potion_id = await _item_id('potion_hp')
-        async with _client() as c:
-            r = await c.post(f'/players/shop/buy/{potion_id}', params={'vk_user_id': TEST_VK_ID})
-            assert r.status_code == 400
-    run_test(scenario)
-
-
-def test_shop_buy_success(db_ready):
-    async def scenario():
-        await get_or_create_player(TEST_VK_ID)
-        async with async_session() as session:
-            player = (await session.execute(
-                select(Player).where(Player.vk_id == TEST_VK_ID)
-            )).scalar_one()
-            player.gold = 100
-            await session.commit()
-        potion_id = await _item_id('potion_hp')
-        async with _client() as c:
-            r = await c.post(f'/players/shop/buy/{potion_id}', params={'vk_user_id': TEST_VK_ID})
-            assert r.status_code == 200
-            assert r.json()['gold'] == 85        # 100 − 15
     run_test(scenario)
 
 
@@ -324,16 +283,6 @@ def test_equip_unknown_slot_400(db_ready):
             r = await c.post('/players/equipment/boots', params={'vk_user_id': TEST_VK_ID},
                              json={'item_id': 1})
             assert r.status_code == 400
-    run_test(scenario)
-
-
-def test_shop_buy_unknown_item_404(db_ready):
-    '''Покупка несуществующего предмета — 404.'''
-    async def scenario():
-        await get_or_create_player(TEST_VK_ID)
-        async with _client() as c:
-            r = await c.post('/players/shop/buy/999999', params={'vk_user_id': TEST_VK_ID})
-            assert r.status_code == 404
     run_test(scenario)
 
 

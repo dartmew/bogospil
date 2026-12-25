@@ -16,6 +16,7 @@ class EventResult:
     gold_delta: int = 0
     hp_delta: int = 0        # отрицательное = урон
     start_battle: bool = False
+    battle_monster: str | None = None   # ключ особого противника, если бой не из засады
 
 
 class ResearchEvent:
@@ -56,10 +57,17 @@ class AttackEvent(ResearchEvent):
 class ChestEvent(ResearchEvent):
     key = 'chest'
     weight = 20
+    mimic_chance = 0.2
     description = 'Перед тобой — нефритовый сундук.'
     options = (EventOption('Открыть', 'reward'),)
 
     def resolve(self, rng, gold=0, option_index=0):
+        if rng.random() < self.mimic_chance:
+            return EventResult(
+                text='Сундук щёлкает зубами — это мимик! Он бросается на тебя!',
+                start_battle=True,
+                battle_monster='mimic',
+            )
         if rng.random() < 0.5:
             found = int(10 + rng.random() * 40)
             return EventResult(text=f'В нефритовом сундуке {found} золота!', gold_delta=found)
