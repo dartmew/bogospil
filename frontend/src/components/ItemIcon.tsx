@@ -4,6 +4,7 @@ const ITEM_ICON_KEYS = new Set([
   'sword_t1', 'sword_t2', 'body_t1', 'body_t2', 'potion_hp', 'potion_hp_t2', 'antidote',
   'beast_core', 'heavenly_core', 'meat', 'perennial_seed',
   'herb_spirit_grass', 'herb_blood_root', 'herb_moonflower', 'moon_dew',
+  'seal_guard', 'seal_silence', 'dagger_t1', 'club_t1', 'greatsword_t1', 'arcane_t1',
   'book_active', 'book_passive', 'book_page_active', 'book_page_passive',
 ]);
 
