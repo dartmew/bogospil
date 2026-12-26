@@ -7,18 +7,23 @@ from app.domain import game
 from app.application.combat_stats import to_combat_stats, to_domain_archetype
 from app.application.inventory import _grant_loot
 from app.application.players import _get_or_create_player, get_or_create_player, apply_death_penalty
+from app.application.training import award_training
 from app.domain.engine import AttackResult, Combatant
 from app.domain.events import ALL_EVENTS, EventResult
 from app.infrastructure.ascent_repository import AscentRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
-from app.infrastructure.models import Archetype as ORMArchetype, Player, Skill, SkillSlot
+from app.infrastructure.models import (
+    Archetype as ORMArchetype, EquipmentSlot, Item, Player, Skill, SkillSlot,
+)
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.death_repository import DeathRepository
 from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.skill_cooldown_repository import SkillCooldownRepository
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
+from app.infrastructure.training_repository import TrainingRepository
+from app.infrastructure.battle_state_repository import BattleStateRepository
 
 
 class SkillInfo(NamedTuple):
@@ -28,6 +33,54 @@ class SkillInfo(NamedTuple):
 
 
 EVENTS_BY_KEY = {cls.key: cls for cls in ALL_EVENTS}
+SKILL_TRAINING_STATS = {
+    'attack': 'strength',
+    'agility': 'agility',
+    'spell': 'concentration',
+    'fortitude': 'endurance',
+}
+
+SEAL_ACTION_NAMES = {'guard': 'Преграда', 'silence': 'Прерывание'}
+
+
+async def get_equipped_seal(vk_id: int) -> str | None:
+    '''Ключ Печати во второй руке: guard / silence либо None.'''
+    async with async_session() as session:
+        effects = (await session.execute(
+            select(Item.effects)
+            .join(EquipmentSlot, EquipmentSlot.item_id == Item.id)
+            .join(Player, Player.id == EquipmentSlot.player_id)
+            .where(Player.vk_id == vk_id, EquipmentSlot.slot == 'off_hand')
+        )).scalar_one_or_none()
+    return (effects or {}).get('seal') if effects else None
+
+
+async def _monster_action_with_state(stats, monster: Combatant, vk_id: int) -> tuple[AttackResult, int, str]:
+    '''Ход врага: активное умение, если готово и не наложены Оковы Ци, иначе базовая атака.
+
+    Преграда блокирует только базовую атаку и не тратится на активное умение.
+    '''
+    state = BattleStateRepository()
+    ability = game.monster_ability(monster)
+    silenced = await state.silence_turns(vk_id) > 0
+    if ability is not None and monster.ability_cooldown <= 0 and not silenced:
+        hit, new_hp = game.monster_attack(stats, monster)
+        if hit.hit:
+            hit = AttackResult(True, round(hit.damage * ability.damage_mult), hit.crit)
+            new_hp = max(0, stats.hp - hit.damage)
+        monster.ability_cooldown = ability.cooldown
+        return hit, new_hp, ability.name
+
+    if monster.ability_cooldown > 0:
+        monster.ability_cooldown -= 1
+    if await state.consume_guard_pending(vk_id):
+        return AttackResult(hit=False, damage=0, crit=False, blocked=True), stats.hp, 'Атака'
+    hit, new_hp = game.monster_attack(stats, monster)
+    return hit, new_hp, 'Атака'
+
+
+async def _finish_player_turn(vk_id: int) -> None:
+    await BattleStateRepository().finish_enemy_turn(vk_id)
 
 
 @dataclass
@@ -51,6 +104,10 @@ class BattleTurn:
     burn_damage: int = 0
     retaliation_damage: int = 0
     counter_damage: int = 0
+    seal_used: str = ''
+    seal_error: str = ''
+    noncombat_spent: bool = False
+    monster_action_name: str = 'Атака'
 
 
 async def _generate_monster(vk_id: int) -> tuple[Player, Combatant]:
@@ -75,6 +132,7 @@ async def start_battle_from_event(vk_id: int) -> tuple[Player, Combatant]:
     '''Сражаться: начать бой.'''
     player, monster = await _generate_monster(vk_id)
     await BattleRepository().save(vk_id, monster)
+    await BattleStateRepository().reset_battle(vk_id)
     return player, monster
 
 
@@ -85,6 +143,7 @@ async def start_rest_ambush(vk_id: int) -> tuple[Player, Combatant]:
         orm_archetypes = list((await session.execute(select(ORMArchetype))).scalars().all())
         monster = game.start_battle(player.current_floor, [to_domain_archetype(a) for a in orm_archetypes])
     await BattleRepository().save(vk_id, monster)
+    await BattleStateRepository().reset_battle(vk_id)
     return player, monster
 
 
@@ -93,6 +152,7 @@ async def start_mimic_battle(vk_id: int) -> tuple[Player, Combatant]:
     player = await get_or_create_player(vk_id)
     monster = game.start_mimic_battle(player.current_floor)
     await BattleRepository().save(vk_id, monster)
+    await BattleStateRepository().reset_battle(vk_id)
     return player, monster
 
 
@@ -106,6 +166,7 @@ async def try_sneak(vk_id: int) -> tuple[bool, Player, Combatant]:
         await session.commit()
     if not success:
         await BattleRepository().save(vk_id, monster)
+        await BattleStateRepository().reset_battle(vk_id)
     return success, player, monster
 
 
@@ -129,6 +190,19 @@ async def _end_battle(vk_id: int) -> None:
     await BattleRepository().delete(vk_id)
     await SkillCooldownRepository().clear(vk_id)
     await BattlePotionRepository().clear(vk_id)
+    await TrainingRepository().clear(vk_id)
+    await BattleStateRepository().reset_battle(vk_id)
+
+
+async def _award_monster_phase_training(session, vk_id: int, player: Player,
+                                         monster_hit: AttackResult | None) -> None:
+    '''Уклонение тренирует Ловкость, пережитый удар — Выносливость.'''
+    if monster_hit is None:
+        return
+    if monster_hit.hit or monster_hit.blocked:
+        await award_training(session, player, vk_id, 'endurance')
+    else:
+        await award_training(session, player, vk_id, 'agility')
 
 
 async def _victory(session, vk_id: int, player: Player, monster: Combatant,
@@ -187,7 +261,6 @@ async def _defeat(session, vk_id: int, player: Player, monster: Combatant,
 
 async def do_attack(vk_id: int) -> BattleTurn:
     '''Атаковать — обмен ударами.'''
-    await BattlePotionRepository().clear(vk_id)
     await SkillCooldownRepository().tick(vk_id)
 
     battle_repo = BattleRepository()
@@ -203,6 +276,8 @@ async def do_attack(vk_id: int) -> BattleTurn:
         was_burning = monster.burn_turns > 0
         player_hit, new_monster_hp = game.player_attack(stats, monster)
         monster.hp = new_monster_hp
+        if player_hit.hit:
+            await award_training(session, player, vk_id, 'strength')
         burn_damage = game.tick_burn(monster) if monster.hp > 0 and was_burning else 0
 
         if monster.hp <= 0:
@@ -210,14 +285,16 @@ async def do_attack(vk_id: int) -> BattleTurn:
             turn.burn_damage = burn_damage
             return turn
 
-        monster_hit, new_player_hp = game.monster_attack(stats, monster)
+        monster_hit, new_player_hp, monster_action = await _monster_action_with_state(stats, monster, vk_id)
         player.hp = new_player_hp
 
         if player.hp <= 0:
             turn = await _defeat(session, vk_id, player, monster, player_hit, monster_hit)
             turn.burn_damage = burn_damage
+            turn.monster_action_name = monster_action
             return turn
 
+        await _award_monster_phase_training(session, vk_id, player, monster_hit)
         reflected, countered = game.enemy_phase_passives(stats, monster, monster_hit, player.hp)
         if monster.hp <= 0:
             turn = await _victory(session, vk_id, player, monster, player_hit)
@@ -225,10 +302,12 @@ async def do_attack(vk_id: int) -> BattleTurn:
             turn.burn_damage = burn_damage
             turn.retaliation_damage = reflected
             turn.counter_damage = countered
+            turn.monster_action_name = monster_action
             return turn
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
+        await _finish_player_turn(vk_id)
         await publish_event('attack', vk_id, {
             'monster': monster.name,
             'player_damage': player_hit.damage,
@@ -238,11 +317,12 @@ async def do_attack(vk_id: int) -> BattleTurn:
             'monster_hp': monster.hp,
         })
         return BattleTurn(player, monster, player_hit, monster_hit, burn_damage=burn_damage,
-                          retaliation_damage=reflected, counter_damage=countered)
+                          retaliation_damage=reflected, counter_damage=countered,
+                          monster_action_name=monster_action)
 
 
 async def do_flee(vk_id: int) -> BattleTurn:
-    '''Побег — попытка сбежать.'''
+    '''Побег — небоевое действие. При неудаче боевое действие ещё доступно.'''
     battle_repo = BattleRepository()
     monster = await battle_repo.get(vk_id)
 
@@ -251,6 +331,9 @@ async def do_flee(vk_id: int) -> BattleTurn:
 
         if monster is None:
             return BattleTurn(player=player, monster=None, player_hit=AttackResult(False, 0, False), monster_hit=None)
+
+        if await BattleStateRepository().is_noncombat_used(vk_id):
+            return BattleTurn(player, monster, AttackResult(False, 0, False), None, noncombat_spent=True)
 
         player.satiety = max(0, player.satiety - 5)
         stats = await to_combat_stats(session, player)
@@ -261,16 +344,10 @@ async def do_flee(vk_id: int) -> BattleTurn:
             await publish_event('flee', vk_id, {'monster': monster.name, 'success': True})
             return BattleTurn(player, None, AttackResult(False, 0, False), None, fled=True)
 
-        monster_hit, new_player_hp = game.monster_attack(stats, monster)
-        player.hp = new_player_hp
-
-        if player.hp <= 0:
-            return await _defeat(session, vk_id, player, monster, AttackResult(False, 0, False), monster_hit)
-
+        await BattleStateRepository().mark_noncombat_used(vk_id)
         await session.commit()
-        await battle_repo.save(vk_id, monster)
         await publish_event('flee', vk_id, {'monster': monster.name, 'success': False})
-        return BattleTurn(player, monster, AttackResult(False, 0, False), monster_hit)
+        return BattleTurn(player, monster, AttackResult(False, 0, False), None)
 
 
 async def get_active_skills(vk_id: int) -> list[SkillInfo]:
@@ -322,6 +399,10 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
         was_burning = monster.burn_turns > 0
         player_hit, new_monster_hp = game.player_skill_attack(stats, monster, skill.effects or {})
         monster.hp = new_monster_hp
+        if player_hit.hit:
+            training_stat = SKILL_TRAINING_STATS.get(effects.get('power', ''))
+            if training_stat:
+                await award_training(session, player, vk_id, training_stat)
 
         cooldown = effects.get('cooldown', 0)
         if cooldown > 0:
@@ -339,14 +420,16 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             monster.burn_turns = new_burn_turns
             monster.burn_damage = max(1, round(player_hit.damage * effects.get('burn_percent', 30) / 100))
 
-        monster_hit, new_player_hp = game.monster_attack(stats, monster)
+        monster_hit, new_player_hp, monster_action = await _monster_action_with_state(stats, monster, vk_id)
         player.hp = new_player_hp
 
         if player.hp <= 0:
             turn = await _defeat(session, vk_id, player, monster, player_hit, monster_hit, skill_name=skill.name)
             turn.burn_damage = burn_damage
+            turn.monster_action_name = monster_action
             return turn
 
+        await _award_monster_phase_training(session, vk_id, player, monster_hit)
         reflected, countered = game.enemy_phase_passives(stats, monster, monster_hit, player.hp)
         if monster.hp <= 0:
             turn = await _victory(session, vk_id, player, monster, player_hit, skill_name=skill.name)
@@ -354,14 +437,54 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             turn.burn_damage = burn_damage
             turn.retaliation_damage = reflected
             turn.counter_damage = countered
+            turn.monster_action_name = monster_action
             return turn
 
         await session.commit()
         await battle_repo.save(vk_id, monster)
+        await _finish_player_turn(vk_id)
         await publish_event('skill', vk_id, {
             'skill': skill.name,
             'monster': monster.name,
             'damage': player_hit.damage,
         })
         return BattleTurn(player, monster, player_hit, monster_hit, skill_name=skill.name,
-                          burn_damage=burn_damage, retaliation_damage=reflected, counter_damage=countered)
+                          burn_damage=burn_damage, retaliation_damage=reflected, counter_damage=countered,
+                          monster_action_name=monster_action)
+
+
+async def use_seal(vk_id: int, seal_kind: str) -> BattleTurn:
+    '''Небоевое действие Печати: guard — Преграда, silence — Оковы Ци.
+
+    Тратит общий небоевой слот и заряд за бой, но не завершает ход:
+    монстр ответит только после выбранного боевого действия.
+    '''
+    if seal_kind not in SEAL_ACTION_NAMES:
+        raise ValueError(f'Unknown seal action: {seal_kind}')
+    battle_repo = BattleRepository()
+    monster = await battle_repo.get(vk_id)
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        empty_hit = AttackResult(False, 0, False)
+        if monster is None:
+            return BattleTurn(player, None, empty_hit, None)
+        state = BattleStateRepository()
+        if await state.is_noncombat_used(vk_id):
+            return BattleTurn(player, monster, empty_hit, None, noncombat_spent=True)
+        if await get_equipped_seal(vk_id) != seal_kind:
+            return BattleTurn(player, monster, empty_hit, None,
+                              seal_error='В руке нет подходящей Печати.')
+        if await state.is_seal_used(vk_id, seal_kind):
+            return BattleTurn(player, monster, empty_hit, None,
+                              seal_error='Заряд этой Печати на этот бой уже исчерпан.')
+
+        await state.mark_noncombat_used(vk_id)
+        await state.mark_seal_used(vk_id, seal_kind)
+        if seal_kind == 'guard':
+            await state.set_guard_pending(vk_id)
+        else:
+            await state.set_silence_turns(vk_id, 1)
+
+        # Сессия только читает игрока; ход и бой не меняются до боевого действия.
+        await publish_event('seal', vk_id, {'seal': seal_kind, 'monster': monster.name})
+        return BattleTurn(player, monster, empty_hit, None, seal_used=seal_kind)

@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.domain.engine import PlayerStats
 from app.domain.monster import Archetype as DomainArchetype
+from app.application.stances import stance_bonuses
 from app.infrastructure.db import async_session
 from app.infrastructure.models import (
     Archetype as ORMArchetype, EquipmentSlot, Item, Player, Skill, SkillSlot,
@@ -49,23 +50,25 @@ def passive_bonuses(skill_effects: list[dict]) -> dict:
 
 
 def equipment_bonuses(eq_rows) -> dict:
-    '''Суммирует боевые бонусы экипировки: урон/броня/пробивание + вторичные статы украшений.'''
+    '''Суммирует бонусы основной и второй руки, брони и украшений.'''
     weapon_damage = armor = penetration = 0.0
-    luck_bonus = accuracy_bonus = 0
+    luck_bonus = accuracy_bonus = concentration_bonus = 0
     for slot, item in eq_rows:
         if item is None:
             continue
         fx = item.effects or {}
-        if slot.slot == 'weapon':
+        slot_name = getattr(slot, 'slot', slot)
+        if slot_name in ('weapon', 'main_hand', 'off_hand'):
             weapon_damage += fx.get('damage', 0)
             penetration += fx.get('penetration', 0)
-        elif slot.slot in ARMOR_SLOTS:
+        elif slot_name in ARMOR_SLOTS:
             armor += fx.get('armor', 0)
-        elif slot.slot in JEWELRY_SLOTS:
-            luck_bonus += fx.get('luck_bonus', 0)
-            accuracy_bonus += fx.get('accuracy_bonus', 0)
+        luck_bonus += fx.get('luck_bonus', 0)
+        accuracy_bonus += fx.get('accuracy_bonus', 0)
+        concentration_bonus += fx.get('concentration_bonus', 0)
     return dict(weapon_damage=weapon_damage, armor=armor, penetration=penetration,
-                luck_bonus=luck_bonus, accuracy_bonus=accuracy_bonus)
+                luck_bonus=luck_bonus, accuracy_bonus=accuracy_bonus,
+                concentration_bonus=concentration_bonus)
 
 
 async def to_combat_stats(session, player: Player) -> PlayerStats:
@@ -76,6 +79,7 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
         .where(EquipmentSlot.player_id == player.id)
     )).all()
     b = equipment_bonuses(eq_rows)
+    stance = stance_bonuses(eq_rows, getattr(player, 'stance', None))
 
     passive_rows = (await session.execute(
         select(SkillSlot, Skill)
@@ -86,16 +90,16 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
 
     return PlayerStats(
         strength=player.strength + p['strength'],
-        agility=player.agility + p['agility'],
+        agility=player.agility + p['agility'] + stance['agility'],
         endurance=player.endurance,
         luck=player.luck + b['luck_bonus'] + p['luck'],
-        accuracy=player.accuracy + b['accuracy_bonus'] + p['accuracy'],
-        concentration=player.concentration,
+        accuracy=player.accuracy + b['accuracy_bonus'] + p['accuracy'] + stance['accuracy'],
+        concentration=player.concentration + b['concentration_bonus'] + stance['concentration'],
         hp=player.hp,
         trauma_count=player.trauma_count,
-        weapon_damage=b['weapon_damage'],
-        armor=b['armor'] + p['armor'],
-        penetration=b['penetration'],
+        weapon_damage=b['weapon_damage'] + stance['weapon_damage'],
+        armor=b['armor'] + p['armor'] + stance['armor'],
+        penetration=b['penetration'] + stance['penetration'],
         hp_bonus_percent=p['hp_bonus_percent'],
         crit_damage_bonus=p['crit_damage_bonus'],
         passives=p,

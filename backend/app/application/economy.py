@@ -6,7 +6,7 @@ from app.application.players import _get_or_create_player
 from app.application.statuses import BuyStatus, EatStatus, PotionStatus, TraumaStatus
 from app.application.inventory import remove_item_from_inventory
 from app.domain import combat
-from app.infrastructure.battle_potion_repository import BattlePotionRepository
+from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
 from app.infrastructure.models import InventoryItem, Item, Player
@@ -34,7 +34,7 @@ class PotionInfo(NamedTuple):
     quantity: int
 
 
-PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance', 'luck', 'accuracy')
+PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
 
 
 async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
@@ -147,16 +147,16 @@ async def consume_item(session, player: Player, item_id: int, stat: str | None =
 
 
 async def use_potion(vk_id: int, item_id: int) -> PotionResult:
-    '''Использовать зелье по item_id (бот, лимит «одно за ход»).'''
+    '''Использовать зелье в бою: это одно небоевое действие за ход.'''
     async with async_session() as session:
         player = await PlayerRepository(session).get_by_vk_id(vk_id)
         if player is None:
             return PotionResult(PotionStatus.NO_PLAYER, None, 0)
 
-        if await BattlePotionRepository().is_used(vk_id):
+        if await BattleStateRepository().is_noncombat_used(vk_id):
             return PotionResult(PotionStatus.ALREADY_USED, player, 0)
 
         r = await consume_item(session, player, item_id)
         if r.status == PotionStatus.OK:
-            await BattlePotionRepository().mark_used(vk_id)
+            await BattleStateRepository().mark_noncombat_used(vk_id)
         return PotionResult(r.status, player, r.healed)

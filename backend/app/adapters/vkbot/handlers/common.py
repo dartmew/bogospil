@@ -5,6 +5,7 @@ from vkbottle.bot import Message
 
 from app.application import combat, players, progression
 from app.application.statuses import ActionStatus
+from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.helpers import battle_status, player_status
@@ -16,9 +17,13 @@ _rest_tasks: dict[int, asyncio.Task] = {}
 
 
 async def battle_kb(vk_id: int) -> str:
-    '''Боевая клавиатура с активными навыками игрока.'''
+    '''Боевая клавиатура: активные навыки, стойка и доступная Печать.'''
     skills = await combat.get_active_skills(vk_id)
-    return battle_keyboard(skills)
+    actions = ['Стойка']
+    seal = await combat.get_equipped_seal(vk_id)
+    if seal and not await BattleStateRepository().is_seal_used(vk_id, seal):
+        actions.append(combat.SEAL_ACTION_NAMES[seal])
+    return battle_keyboard(skills, actions)
 
 
 async def send_turn_result(message: Message, turn, log: str) -> None:

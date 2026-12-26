@@ -5,28 +5,34 @@ import type { EquipmentOut, InventoryItemOut, ItemOut, SkillOut, SkillSlotOut } 
 import { ItemIcon } from '../components/ItemIcon';
 
 const SLOT_NAMES: Record<string, string> = {
-  weapon: 'Оружие', head: 'Голова', body: 'Тело', legs: 'Ноги',
+  main_hand: 'Основная рука', off_hand: 'Вторая рука', head: 'Голова', body: 'Тело', legs: 'Ноги',
   feet: 'Обувь', hands: 'Руки', necklace: 'Ожерелье', ring1: 'Кольцо', ring2: 'Кольцо',
 };
 
 const TYPE_TO_SLOT: Record<string, string> = {
-  weapon: 'weapon', armor_head: 'head', armor_body: 'body', armor_legs: 'legs',
+  weapon: 'main_hand', seal: 'off_hand', armor_head: 'head', armor_body: 'body', armor_legs: 'legs',
   armor_feet: 'feet', armor_hands: 'hands', necklace: 'necklace', ring: 'ring1',
 };
 
 const SLOT_TO_TYPE: Record<string, string> = {
-  weapon: 'weapon', head: 'armor_head', body: 'armor_body', legs: 'armor_legs',
+  head: 'armor_head', body: 'armor_body', legs: 'armor_legs',
   feet: 'armor_feet', hands: 'armor_hands', necklace: 'necklace', ring1: 'ring', ring2: 'ring',
 };
 
-const SLOT_ORDER = ['head', 'necklace', 'body', 'hands', 'ring1', 'ring2', 'weapon', 'legs', 'feet'];
+const SLOT_ORDER = ['head', 'necklace', 'body', 'hands', 'ring1', 'ring2', 'main_hand', 'off_hand', 'legs', 'feet'];
+
+function canEquipInSlot(item: ItemOut, slot: string): boolean {
+  if (slot === 'main_hand') return item.type === 'weapon';
+  if (slot === 'off_hand') {
+    return item.type === 'seal' || (item.type === 'weapon' && item.effects?.grip === 'one_hand');
+  }
+  return item.type === SLOT_TO_TYPE[slot];
+}
 
 const PERMANENT_STAT_OPTIONS = [
   ['strength', 'Сила'],
   ['agility', 'Ловкость'],
   ['endurance', 'Выносливость'],
-  ['luck', 'Удача'],
-  ['accuracy', 'Точность'],
 ] as const;
 
 const boxStyle = { background: 'var(--vkui--color_background_secondary)', borderRadius: 12, padding: 12 } as const;
@@ -265,7 +271,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
             ...(equipSheet.item
               ? [{ title: 'Снять', mode: 'default' as const, autoCloseDisabled: true, action: (args?: { close?: () => void }) => { void unequipItem(equipSheet.slot); setEquipSheet(null); args?.close?.(); void load(); onChanged(); } }]
               : inventory
-                  .filter((i) => i.item.type === SLOT_TO_TYPE[equipSheet.slot])
+                  .filter((i) => canEquipInSlot(i.item, equipSheet.slot))
                   .map((i) => ({
                     title: i.item.name,
                     mode: 'default' as const,

@@ -3,7 +3,7 @@ import random
 
 from sqlalchemy import select
 
-from app.application import pavilion, progression, shop
+from app.application import combat, economy, pavilion, progression, shop, stances
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
 from app.application.combat import (
     _victory, do_attack, start_battle_from_event, start_mimic_battle, start_rest_ambush, use_skill,
@@ -13,13 +13,16 @@ from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
 )
 from app.application.players import get_or_create_player
-from app.application.statuses import PavilionStatus, RestStatus, ShopStatus
+from app.application.training import TRAINING_BATTLE_CAP, award_training
+from app.application.statuses import PavilionStatus, PotionStatus, RestStatus, ShopStatus
+from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.handlers import movement as movement_handlers
 from app.domain import game as game_domain
 from app.domain.engine import AttackResult, Combatant
 from app.infrastructure.ascent_repository import AscentRepository
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
+from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.battle_repository import BattleRepository
 from app.infrastructure.action_repository import ActionRepository
 from app.infrastructure.db import async_session, engine
@@ -27,6 +30,7 @@ from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.models import EquipmentSlot, InventoryItem, Item, Player, Skill, SkillSlot
 from app.infrastructure.redis import redis_client
 from app.infrastructure.skill_cooldown_repository import SkillCooldownRepository
+from app.infrastructure.training_repository import TrainingRepository
 
 TEST_VK_ID = 900000001
 
@@ -46,6 +50,8 @@ async def _cleanup_db() -> None:
     await BattlePotionRepository().clear(TEST_VK_ID)
     await ActionRepository().clear(TEST_VK_ID)
     await AscentRepository().clear(TEST_VK_ID)
+    await TrainingRepository().clear(TEST_VK_ID)
+    await BattleStateRepository().reset_battle(TEST_VK_ID)
 
 
 async def _dispose_pools() -> None:
@@ -328,7 +334,7 @@ def test_combat_stats_equipment_and_passive(db_ready):
         async with async_session() as session:
             sword = await _item_by_key(session, 'sword_t1')
             tough = (await session.execute(select(Skill).where(Skill.key == 'toughness'))).scalar_one()
-            session.add(EquipmentSlot(player_id=player.id, slot='weapon', item_id=sword.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
             session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=0, skill_id=tough.id))
             await session.commit()
 
@@ -366,6 +372,331 @@ def test_battle_flow_attack(db_ready, redis_ready):
     run_test(scenario)
 
 
+def test_basic_attack_trains_strength(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.accuracy = 100
+            await session.commit()
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+
+        turn = await do_attack(TEST_VK_ID)
+
+        assert turn.player_hit.hit is True
+        async with async_session() as session:
+            trained = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            assert trained.strength_progress == 1.0
+    run_test(scenario)
+
+
+def test_award_training_levels_stat_and_keeps_remainder(db_ready, redis_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.strength_progress = 59.5
+
+            leveled = await award_training(session, stored, TEST_VK_ID, 'strength')
+            await session.commit()
+
+            assert leveled is True
+            assert stored.strength == 6
+            assert stored.strength_progress == 0.5
+    run_test(scenario)
+
+
+def test_award_training_respects_floor_and_battle_cap(db_ready, redis_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.max_floor = 10
+            stored.current_floor = 7
+            await award_training(session, stored, TEST_VK_ID, 'agility')
+            assert stored.agility_progress == 0.0
+
+            stored.current_floor = 8
+            await award_training(session, stored, TEST_VK_ID, 'agility')
+            assert stored.agility_progress == 0.25
+
+            stored.current_floor = 10
+            for _ in range(12):
+                await award_training(session, stored, TEST_VK_ID, 'strength')
+            await session.commit()
+
+            assert stored.agility_progress == 0.25
+            assert stored.strength_progress == TRAINING_BATTLE_CAP - 0.25
+    run_test(scenario)
+
+
+def test_stance_requires_weapon_and_applies_bonus(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        status, _ = await stances.set_stance(TEST_VK_ID, 'slashing')
+        assert status == StanceStatus.UNAVAILABLE
+
+        async with async_session() as session:
+            sword = await _item_by_key(session, 'sword_t1')
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
+            await session.commit()
+
+        unknown, _ = await stances.set_stance(TEST_VK_ID, 'dance_of_blades')
+        assert unknown == StanceStatus.UNKNOWN
+        status, changed = await stances.set_stance(TEST_VK_ID, 'slashing')
+        assert status == StanceStatus.OK
+        assert changed.stance == 'slashing'
+        assert set(await stances.get_available_stances(TEST_VK_ID)) == {'slashing', 'fencing'}
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stats = await to_combat_stats(session, stored)
+            assert stats.weapon_damage == 7    # деревянный меч 5 + рубящая стойка 2
+
+        status, _ = await stances.set_stance(TEST_VK_ID, 'fencing')
+        assert status == StanceStatus.OK
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stats = await to_combat_stats(session, stored)
+            assert stats.accuracy == 7
+            assert stats.armor == 2
+    run_test(scenario)
+
+
+def test_noncombat_slot_allows_one_action_and_resets_after_attack(db_ready, redis_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.hp = 20
+            potion = (await session.execute(select(Item).where(Item.key == 'potion_hp'))).scalar_one()
+            await session.commit()
+            potion_id = potion.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+
+        first = await economy.use_potion(TEST_VK_ID, potion_id)
+        assert first.status == PotionStatus.OK
+        assert await BattleStateRepository().is_noncombat_used(TEST_VK_ID) is True
+        blocked = await economy.use_potion(TEST_VK_ID, potion_id)
+        assert blocked.status == PotionStatus.ALREADY_USED
+
+        turn = await do_attack(TEST_VK_ID)
+        assert turn.monster is not None and turn.victory is False
+        assert await BattleStateRepository().is_noncombat_used(TEST_VK_ID) is False
+        again = await economy.use_potion(TEST_VK_ID, potion_id)
+        assert again.status == PotionStatus.OK
+    run_test(scenario)
+
+
+def test_failed_flee_does_not_trigger_monster_attack(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        monkeypatch.setattr(game_domain, 'try_flee', lambda stats, monster: False)
+
+        turn = await combat.do_flee(TEST_VK_ID)
+
+        assert turn.fled is False
+        assert turn.monster_hit is None
+        assert turn.player.hp == 45
+        assert await BattleStateRepository().is_noncombat_used(TEST_VK_ID) is True
+        blocked = await combat.do_flee(TEST_VK_ID)
+        assert blocked.noncombat_spent is True
+    run_test(scenario)
+
+
+def test_guard_seal_blocks_one_basic_attack_and_is_spent(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            sword = await _item_by_key(session, 'sword_t1')
+            seal = await _item_by_key(session, 'seal_guard')
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='off_hand', item_id=seal.id))
+            await session.commit()
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        monkeypatch.setattr(
+            game_domain, 'monster_attack',
+            lambda stats, monster, rng=None: (AttackResult(True, 10, False), max(0, stats.hp - 10)),
+        )
+
+        guarded = await combat.use_seal(TEST_VK_ID, 'guard')
+
+        assert guarded.seal_used == 'guard'
+        assert guarded.monster_hit is None
+        assert guarded.player.hp == 45
+        assert await BattleStateRepository().is_noncombat_used(TEST_VK_ID) is True
+        assert await BattleStateRepository().is_seal_used(TEST_VK_ID, 'guard') is True
+        blocked_again = await combat.use_seal(TEST_VK_ID, 'guard')
+        assert blocked_again.noncombat_spent is True
+
+        blocked = await do_attack(TEST_VK_ID)
+        assert blocked.monster_hit.blocked is True
+        assert blocked.player.hp == 45
+        assert await BattleStateRepository().is_noncombat_used(TEST_VK_ID) is False
+        spent = await combat.use_seal(TEST_VK_ID, 'guard')
+        assert 'исчерпан' in spent.seal_error
+
+        next_turn = await do_attack(TEST_VK_ID)
+        assert next_turn.monster_hit.hit is True
+        assert next_turn.player.hp == 35
+    run_test(scenario)
+
+
+def test_silence_seal_spends_charge_and_expires_after_enemy_turn(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            sword = await _item_by_key(session, 'sword_t1')
+            seal = await _item_by_key(session, 'seal_silence')
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='off_hand', item_id=seal.id))
+            await session.commit()
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        monkeypatch.setattr(
+            game_domain, 'monster_attack',
+            lambda stats, monster, rng=None: (AttackResult(True, 10, False), max(0, stats.hp - 10)),
+        )
+
+        turn = await combat.use_seal(TEST_VK_ID, 'silence')
+
+        assert turn.seal_used == 'silence'
+        assert turn.monster_hit is None
+        assert await BattleStateRepository().is_seal_used(TEST_VK_ID, 'silence') is True
+        assert await BattleStateRepository().silence_turns(TEST_VK_ID) == 1
+        assert turn.player.hp == 45
+
+        answered = await do_attack(TEST_VK_ID)
+        assert answered.player.hp == 35
+        assert await BattleStateRepository().silence_turns(TEST_VK_ID) == 0
+        spent = await combat.use_seal(TEST_VK_ID, 'silence')
+        assert 'исчерпан' in spent.seal_error
+    run_test(scenario)
+
+
+def test_monster_active_ability_deals_more_and_goes_on_cooldown(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Каменный страж', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0, archetype_key='brute',
+        ))
+        monkeypatch.setattr(
+            game_domain, 'monster_attack',
+            lambda stats, monster, rng=None: (AttackResult(True, 10, False), max(0, stats.hp - 10)),
+        )
+
+        first = await do_attack(TEST_VK_ID)
+
+        assert first.monster_action_name == 'Обвал'
+        assert first.monster_hit.damage == 18
+        assert first.player.hp == 27
+        assert (await BattleRepository().get(TEST_VK_ID)).ability_cooldown == 3
+
+        second = await do_attack(TEST_VK_ID)
+        assert second.monster_action_name == 'Атака'
+        assert second.monster_hit.damage == 10
+        assert (await BattleRepository().get(TEST_VK_ID)).ability_cooldown == 2
+    run_test(scenario)
+
+
+def test_silence_forces_basic_attack_then_ability_returns(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            sword = await _item_by_key(session, 'sword_t1')
+            seal = await _item_by_key(session, 'seal_silence')
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='off_hand', item_id=seal.id))
+            await session.commit()
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Каменный страж', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0, archetype_key='brute',
+        ))
+        monkeypatch.setattr(
+            game_domain, 'monster_attack',
+            lambda stats, monster, rng=None: (AttackResult(True, 10, False), max(0, stats.hp - 10)),
+        )
+
+        silenced = await combat.use_seal(TEST_VK_ID, 'silence')
+        assert silenced.monster_hit is None
+        assert silenced.player.hp == 45
+        assert (await BattleRepository().get(TEST_VK_ID)).ability_cooldown == 0
+
+        after = await do_attack(TEST_VK_ID)
+        assert after.monster_action_name == 'Атака'
+        assert after.player.hp == 35
+
+        again = await do_attack(TEST_VK_ID)
+        assert again.monster_action_name == 'Обвал'
+        assert again.player.hp == 17
+    run_test(scenario)
+
+
+def test_guard_is_not_spent_on_active_ability(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            sword = await _item_by_key(session, 'sword_t1')
+            seal = await _item_by_key(session, 'seal_guard')
+            session.add(EquipmentSlot(player_id=player.id, slot='main_hand', item_id=sword.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='off_hand', item_id=seal.id))
+            await session.commit()
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Каменный страж', hp=500, max_hp=500, damage=10,
+            accuracy=0, agility=0, armor=0, luck=0, archetype_key='brute',
+        ))
+        monkeypatch.setattr(
+            game_domain, 'monster_attack',
+            lambda stats, monster, rng=None: (AttackResult(True, 10, False), max(0, stats.hp - 10)),
+        )
+
+        guarded = await combat.use_seal(TEST_VK_ID, 'guard')
+        assert guarded.monster_hit is None
+        assert guarded.player.hp == 45
+
+        ability = await do_attack(TEST_VK_ID)
+        assert ability.monster_action_name == 'Обвал'
+        assert ability.player.hp == 27
+
+        blocked = await do_attack(TEST_VK_ID)
+        assert blocked.monster_action_name == 'Атака'
+        assert blocked.monster_hit.blocked is True
+        assert blocked.player.hp == 27
+    run_test(scenario)
+
+
 def test_battle_flow_mimic_from_chest(db_ready, redis_ready):
     async def scenario():
         player, monster = await start_mimic_battle(TEST_VK_ID)
@@ -386,7 +717,7 @@ def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready, monkeypatch)
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.accuracy = 100
+            stored.concentration = 100
             fire = (await session.execute(select(Skill).where(Skill.key == 'fireball'))).scalar_one()
             session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=fire.id))
             await session.commit()
@@ -401,6 +732,11 @@ def test_battle_skill_applies_burn_and_ticks(db_ready, redis_ready, monkeypatch)
         turn = await use_skill(TEST_VK_ID, fire_id)
         assert turn.player_hit.hit is True
         assert turn.player_hit.damage > 0
+        async with async_session() as session:
+            trained = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            assert trained.concentration_progress == 1.0
         after_cast = await BattleRepository().get(TEST_VK_ID)
         assert after_cast.burn_turns == 2
         assert after_cast.burn_damage > 0

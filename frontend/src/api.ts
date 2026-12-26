@@ -36,7 +36,7 @@ export interface ItemOut {
   type: string;
   rarity: string;
   tier: number;
-  effects: Record<string, number>;
+  effects: Record<string, unknown>;
   description: string;
 }
 

@@ -52,6 +52,19 @@ def test_active_techs_use_their_own_power_source():
     assert skill_damage(stats, make_monster(), {'power': 'fortitude', 'power_mult': 1.7}).damage == 30
 
 
+def test_spell_success_uses_concentration_not_accuracy():
+    monster = make_monster(agility=5)
+    low_focus = make_stats(accuracy=100, concentration=0)
+    high_focus = make_stats(accuracy=0, concentration=100)
+    effects = {'power': 'spell', 'power_mult': 1.0}
+
+    miss, _ = game.player_skill_attack(low_focus, monster, effects, FixedRng(0.9))
+    hit, _ = game.player_skill_attack(high_focus, monster, effects, FixedRng(0.5, 0.5, 0.99))
+
+    assert miss.hit is False
+    assert hit.hit is True
+
+
 def test_crosswind_ignores_half_armor():
     stats = make_stats(weapon_damage=5)
     monster = make_monster(armor=100)

@@ -7,6 +7,7 @@ from app.application.inventory import add_item_to_inventory
 from app.application.players import get_or_create_player
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
 from app.infrastructure.battle_repository import BattleRepository
+from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session, engine
 from app.infrastructure.guardian_repository import GuardianRepository
 from app.infrastructure.models import Item, Player
@@ -30,6 +31,7 @@ async def _cleanup_db() -> None:
     await GuardianRepository().reset(TEST_VK_ID)
     await SkillCooldownRepository().clear(TEST_VK_ID)
     await BattlePotionRepository().clear(TEST_VK_ID)
+    await BattleStateRepository().reset_battle(TEST_VK_ID)
 
 
 async def _dispose_pools() -> None:
@@ -55,6 +57,15 @@ async def _item_id(key: str) -> int | None:
     async with async_session() as session:
         item = (await session.execute(select(Item).where(Item.key == key))).scalar_one_or_none()
         return item.id if item else None
+
+
+async def _grant_item(key: str) -> int:
+    player = await get_or_create_player(TEST_VK_ID)
+    async with async_session() as session:
+        item = (await session.execute(select(Item).where(Item.key == key))).scalar_one()
+        assert await add_item_to_inventory(session, player.id, item) is True
+        await session.commit()
+        return item.id
 
 
 def _client() -> httpx.AsyncClient:
@@ -110,7 +121,7 @@ def test_inventory_ok(db_ready):
             assert 'potion_hp' in keys
             assert 'sword_t1' in keys
             assert 'book_power_strike' in keys
-            assert len(body['equipment']) == 9   # 9 слотов экипировки
+            assert len(body['equipment']) == 10  # main_hand, off_hand + 8 прежних слотов
     run_test(scenario)
 
 
@@ -119,12 +130,12 @@ def test_equip_and_unequip(db_ready):
         await get_or_create_player(TEST_VK_ID)
         sword_id = await _item_id('sword_t1')
         async with _client() as c:
-            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
                              json={'item_id': sword_id})
             assert r.status_code == 200
             r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
             assert r.json()['attack'] == 15      # 5*2 + урон меча 5
-            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
                              json={'item_id': None})
             assert r.status_code == 200
     run_test(scenario)
@@ -135,9 +146,51 @@ def test_equip_wrong_type_400(db_ready):
         await get_or_create_player(TEST_VK_ID)
         potion_id = await _item_id('potion_hp')
         async with _client() as c:
-            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
                              json={'item_id': potion_id})
             assert r.status_code == 400
+    run_test(scenario)
+
+
+def test_dual_wield_blades_and_hand_removal_order(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        sword_id = await _item_id('sword_t1')
+        dagger_id = await _grant_item('dagger_t1')
+        async with _client() as c:
+            assert (await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': sword_id})).status_code == 200
+            assert (await c.post('/players/equipment/off_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': dagger_id})).status_code == 200
+            assert (await c.get('/players', params={'vk_user_id': TEST_VK_ID})).json()['attack'] == 18
+
+            # Второе оружие не может остаться без основного.
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': None})
+            assert r.status_code == 400
+            assert (await c.post('/players/equipment/off_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': None})).status_code == 200
+            assert (await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': None})).status_code == 200
+    run_test(scenario)
+
+
+def test_arcane_with_seal_but_two_handed_blocks_seal(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        arcane_id = await _grant_item('arcane_t1')
+        seal_id = await _grant_item('seal_guard')
+        greatsword_id = await _grant_item('greatsword_t1')
+        async with _client() as c:
+            assert (await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': arcane_id})).status_code == 200
+            assert (await c.post('/players/equipment/off_hand', params={'vk_user_id': TEST_VK_ID},
+                                 json={'item_id': seal_id})).status_code == 200
+
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
+                             json={'item_id': greatsword_id})
+            assert r.status_code == 400
+            assert 'Двуручное' in r.json()['detail']
     run_test(scenario)
 
 
@@ -259,7 +312,7 @@ def test_invalid_json_422(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
         async with _client() as c:
-            r = await c.post('/players/equipment/weapon', params={'vk_user_id': TEST_VK_ID},
+            r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
                              content=b'{invalid json', headers={'Content-Type': 'application/json'})
             assert r.status_code == 422
     run_test(scenario)

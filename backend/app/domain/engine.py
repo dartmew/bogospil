@@ -22,6 +22,7 @@ class Combatant:
     burn_damage: int = 0
     is_guardian: bool = False
     archetype_key: str = ''
+    ability_cooldown: int = 0
 
     @property
     def is_alive(self) -> bool:
@@ -51,6 +52,7 @@ class AttackResult:
     hit: bool
     damage: int
     crit: bool
+    blocked: bool = False
 
 
 def monster_to_combatant(monster: Monster) -> Combatant:
