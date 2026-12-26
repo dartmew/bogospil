@@ -1,4 +1,5 @@
 import random
+from typing import NamedTuple
 
 from app.domain import combat
 from app.domain.engine import (
@@ -6,6 +7,25 @@ from app.domain.engine import (
 )
 from app.domain.events import ALL_EVENTS, EventResult, ResearchEvent, ThiefEvent
 from app.domain.monster import Archetype, generate_monster, generate_guardian, generate_mimic
+
+
+class MonsterAbility(NamedTuple):
+    name: str
+    damage_mult: float
+    cooldown: int
+
+
+MONSTER_ABILITIES = {
+    'brute': MonsterAbility('Обвал', 1.8, 3),
+    'runner': MonsterAbility('Кровавый рывок', 1.5, 2),
+    'shooter': MonsterAbility('Морок', 1.4, 3),
+    'guardian': MonsterAbility('Кара небес', 1.8, 3),
+    'mimic': MonsterAbility('Ложный блеск', 1.5, 3),
+}
+
+
+def monster_ability(monster: Combatant) -> MonsterAbility | None:
+    return MONSTER_ABILITIES.get(monster.archetype_key)
 
 
 def pick_event(rng: random.Random | None = None, encounter_bonus_percent: float = 0) -> ResearchEvent:
@@ -50,7 +70,9 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
     attacker = player_to_combatant(stats)
     rng = rng or random.Random()
 
-    if rng.random() >= combat.hit_chance(attacker.accuracy, monster.agility):
+    # Магические техники проводятся Концентрацией, оружейные — Точностью.
+    hit_stat = stats.concentration if effects.get('power') == 'spell' else attacker.accuracy
+    if rng.random() >= combat.hit_chance(hit_stat, monster.agility):
         return AttackResult(hit=False, damage=0, crit=False), monster.hp
 
     if 'power' not in effects:
@@ -133,7 +155,7 @@ def enemy_phase_passives(stats: PlayerStats, monster: Combatant,
     if enemy_hit.hit and p.get('retaliation_percent'):
         reflected = round(enemy_hit.damage * p['retaliation_percent'] / 100)
         monster.hp = max(0, monster.hp - reflected)
-    elif not enemy_hit.hit and p.get('dodge_counter_percent'):
+    elif not enemy_hit.hit and not enemy_hit.blocked and p.get('dodge_counter_percent'):
         base = combat.agility_power(stats.agility, stats.weapon_damage) * p['dodge_counter_percent'] / 100
         countered = round(combat.damage_after_mitigation(base, monster.armor, stats.penetration))
         monster.hp = max(0, monster.hp - countered)
@@ -173,13 +195,15 @@ def action_delay(satiety: int) -> int:
 LOOT_TABLES = {
     'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10),
                 ('beast_core', 10), ('herb_blood_root', 8), ('moon_dew', 4),
-                ('book_toughness', 5), ('book_retaliation', 5)],
+                ('book_toughness', 5), ('book_retaliation', 5),
+                ('club_t1', 15), ('greatsword_t1', 8), ('seal_guard', 8)],
     'runner':  [('potion_hp', 30), ('perennial_seed', 40), ('beast_core', 15), ('sword_t1', 15),
                 ('meat', 25), ('herb_spirit_grass', 10),
-                ('book_shadow_reply', 5), ('book_weak_spot', 5)],
+                ('book_shadow_reply', 5), ('book_weak_spot', 5), ('dagger_t1', 20)],
     'shooter': [('beast_core', 30), ('potion_hp', 30), ('perennial_seed', 20), ('body_t1', 20),
                 ('meat', 10), ('herb_moonflower', 10), ('moon_dew', 5),
-                ('book_living_fire', 5), ('book_smoke_trail', 5)],
+                ('book_living_fire', 5), ('book_smoke_trail', 5),
+                ('arcane_t1', 15), ('seal_silence', 8)],
     'guardian': [('sword_t2', 25), ('body_t2', 25), ('potion_hp', 25), ('potion_hp_t2', 15), ('antidote', 10),
                  ('book_power_strike', 10), ('book_fireball', 10), ('book_quick_stab', 10)],
     'mimic':   [('potion_hp', 25), ('beast_core', 20), ('perennial_seed', 15), ('sword_t1', 12), ('body_t1', 12),
@@ -188,6 +212,7 @@ LOOT_TABLES = {
 
 ITEM_TIERS = {
     'potion_hp': 1, 'antidote': 1, 'perennial_seed': 1, 'beast_core': 1, 'sword_t1': 1, 'body_t1': 1,
+    'dagger_t1': 1, 'club_t1': 1, 'greatsword_t1': 1, 'arcane_t1': 1, 'seal_guard': 1, 'seal_silence': 1,
     'meat': 1, 'herb_spirit_grass': 1, 'herb_blood_root': 1, 'herb_moonflower': 1, 'moon_dew': 1,
     'sword_t2': 2, 'body_t2': 2, 'heavenly_core': 2, 'potion_hp_t2': 2,
 }

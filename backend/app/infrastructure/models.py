@@ -25,6 +25,11 @@ class Player(Base):
     luck: Mapped[int] = mapped_column(Integer, default=5)
     accuracy: Mapped[int] = mapped_column(Integer, default=5)
     concentration: Mapped[int] = mapped_column(Integer, default=5)
+    strength_progress: Mapped[float] = mapped_column(Float, default=0.0)
+    agility_progress: Mapped[float] = mapped_column(Float, default=0.0)
+    endurance_progress: Mapped[float] = mapped_column(Float, default=0.0)
+    concentration_progress: Mapped[float] = mapped_column(Float, default=0.0)
+    stance: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
 
     hp: Mapped[int] = mapped_column(Integer, default=45)
     satiety: Mapped[int] = mapped_column(Integer, default=100)

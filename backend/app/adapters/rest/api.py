@@ -12,6 +12,7 @@ from app.adapters.rest.schemas import (
 )
 from app.application.combat_stats import to_combat_stats
 from app.application.economy import consume_item
+from app.application.equipment import HAND_SLOTS, can_equip_in_slot, validate_hand_layout
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
 from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
@@ -19,7 +20,6 @@ from app.adapters.rest.auth import get_vk_user
 DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
 
 SLOT_TO_TYPE = {
-    'weapon': 'weapon',
     'head': 'armor_head',
     'body': 'armor_body',
     'legs': 'armor_legs',
@@ -30,7 +30,7 @@ SLOT_TO_TYPE = {
     'ring2': 'ring',
 }
 
-EQUIPMENT_SLOTS = ['weapon', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2']
+EQUIPMENT_SLOTS = ['main_hand', 'off_hand', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2']
 
 
 router = APIRouter(prefix='/players', tags=['players'])
@@ -211,9 +211,17 @@ async def remove_book(slot_type: str, slot_index: int, vk_id: int = Depends(get_
         return {'status': 'ok'}
 
 
+async def _get_equipped_item(session, player_id: int, slot: str) -> Item | None:
+    return (await session.execute(
+        select(Item)
+        .join(EquipmentSlot, EquipmentSlot.item_id == Item.id)
+        .where(EquipmentSlot.player_id == player_id, EquipmentSlot.slot == slot)
+    )).scalar_one_or_none()
+
+
 @router.post('/equipment/{slot}')
 async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(get_vk_user)):
-    if slot not in SLOT_TO_TYPE:
+    if slot not in SLOT_TO_TYPE and slot not in HAND_SLOTS:
         raise HTTPException(status_code=400, detail='Unknown slot')
 
     async with async_session() as session:
@@ -229,8 +237,17 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
             eq = EquipmentSlot(player_id=player.id, slot=slot, item_id=None)
             session.add(eq)
 
+        main_item = await _get_equipped_item(session, player.id, 'main_hand')
+        off_item = await _get_equipped_item(session, player.id, 'off_hand')
+
         if body.item_id is None:
-            # снять: вернуть предмет в инвентарь
+            # Снять: проверить, что оставшаяся раскладка рук допустима.
+            if slot in HAND_SLOTS:
+                proposed_main = None if slot == 'main_hand' else main_item
+                proposed_off = None if slot == 'off_hand' else off_item
+                error = validate_hand_layout(proposed_main, proposed_off)
+                if error:
+                    raise HTTPException(status_code=400, detail=error)
             if eq.item_id is not None:
                 old = (await session.execute(select(Item).where(Item.id == eq.item_id))).scalar_one_or_none()
                 if old is not None and not await add_item_to_inventory(session, player.id, old):
@@ -243,8 +260,19 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
         item = (await session.execute(select(Item).where(Item.id == body.item_id))).scalar_one_or_none()
         if item is None:
             raise HTTPException(status_code=404, detail='Item not found')
-        if item.type != SLOT_TO_TYPE[slot]:
+        if slot in HAND_SLOTS:
+            fits = can_equip_in_slot(item, slot)
+        else:
+            fits = item.type == SLOT_TO_TYPE[slot]
+        if not fits:
             raise HTTPException(status_code=400, detail='Item type does not match slot')
+
+        if slot in HAND_SLOTS:
+            proposed_main = item if slot == 'main_hand' else main_item
+            proposed_off = item if slot == 'off_hand' else off_item
+            error = validate_hand_layout(proposed_main, proposed_off)
+            if error:
+                raise HTTPException(status_code=400, detail=error)
 
         # 1) убрать новый предмет из инвентаря (освобождает ячейку)
         if not await remove_item_from_inventory(session, player.id, body.item_id):
@@ -297,7 +325,7 @@ async def use_item(item_id: int, stat: str | None = None, vk_id: int = Depends(g
         if r.status == PotionStatus.NO_ITEM:
             raise HTTPException(status_code=404, detail='Item not in inventory')
         if r.status == PotionStatus.NEED_STAT_CHOICE:
-            raise HTTPException(status_code=400, detail='Choose a stat: strength, agility, endurance, luck, accuracy')
+            raise HTTPException(status_code=400, detail='Choose a stat: strength, agility, endurance')
         if r.status == PotionStatus.INVALID_STAT:
             raise HTTPException(status_code=400, detail='Unknown stat')
         return {

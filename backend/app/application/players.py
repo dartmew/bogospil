@@ -59,11 +59,14 @@ async def get_player_max_hp(vk_id: int) -> int:
         return combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
 
 
-STAT_DISPLAY = {'strength': 'Силу', 'agility': 'Ловкость', 'endurance': 'Выносливость'}
+STAT_DISPLAY = {
+    'strength': 'Силу', 'agility': 'Ловкость',
+    'endurance': 'Выносливость', 'concentration': 'Концентрацию',
+}
 
 
 def apply_death_penalty(player: Player) -> str | None:
-    '''Последствия смерти: травма + 25% потеря одной первичной статы.
+    '''Последствия смерти: травма + 25% потеря одной тренируемой статы.
     Возвращает название потерянного стата (или None).'''
     player.trauma_count += 1
     player.hp = 0

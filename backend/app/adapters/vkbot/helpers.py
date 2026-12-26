@@ -31,6 +31,8 @@ async def battle_status(player: Player, monster: Combatant) -> str:
 
 def format_attack(result: AttackResult, attacker: str, action: str, defender: str) -> str:
     '''Форматирует результат действия в строку лога.'''
+    if getattr(result, 'blocked', False):
+        return f'🛡 Преграда полностью отразила атаку {attacker}.\n'
     if not result.hit:
         return f'❌ {attacker} · {action}: промах\n'
     text = f'{attacker} · {action} → {defender}: {result.damage} урона\n'

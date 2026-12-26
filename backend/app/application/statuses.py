@@ -61,3 +61,10 @@ class PavilionStatus(StrEnum):
     NOT_ENOUGH_CORES = 'not_enough_cores'
     INVENTORY_FULL = 'inventory_full'
     NOT_FOUND = 'not_found'
+
+
+class StanceStatus(StrEnum):
+    OK = 'ok'
+    UNCHANGED = 'unchanged'
+    UNAVAILABLE = 'unavailable'
+    UNKNOWN = 'unknown'

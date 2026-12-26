@@ -173,15 +173,19 @@ def event_mode_keyboard() -> str:
     )
 
 
-def battle_keyboard(skills: list | None = None) -> str:
-    '''Клавиатура боя (с кнопками активных навыков).'''
+def battle_keyboard(skills: list | None = None, extra_actions: list[str] | None = None) -> str:
+    '''Клавиатура боя: навыки, небоевая «Стойка» и действия надетой Печати.'''
     kb = Keyboard(one_time=False, inline=False)
     kb.add(Text('Атаковать'), color=KeyboardButtonColor.POSITIVE)
     kb.add(Text('Зелья'), color=KeyboardButtonColor.PRIMARY)
-    kb.row()
     for s in (skills or []):
+        kb.row()
         kb.add(Text(s.name), color=KeyboardButtonColor.PRIMARY)
-    if skills:
+    if extra_actions:
+        kb.row()
+        for action in extra_actions:
+            kb.add(Text(action), color=KeyboardButtonColor.PRIMARY)
+    if skills or extra_actions:
         kb.row()
     kb.add(Text('Побег'), color=KeyboardButtonColor.NEGATIVE)
     return kb.get_json()
@@ -192,6 +196,16 @@ def potions_keyboard(potions: list) -> str:
     for p in potions:
         label = f'🧪 {p.name}' + (f' ×{p.quantity}' if p.quantity > 1 else '')
         kb.add(Callback(label, payload={'action': 'potion', 'item_id': p.item_id}))
+        kb.row()
+    kb.add(Callback('Назад', payload={'action': 'back'}))
+    return kb.get_json()
+
+
+def stance_keyboard(options: list[tuple[str, str]]) -> str:
+    '''Инлайн-выбор стойки: пары (ключ, название).'''
+    kb = Keyboard(inline=True)
+    for key, name in options:
+        kb.add(Callback(name, payload={'action': 'stance', 'stance': key}))
         kb.row()
     kb.add(Callback('Назад', payload={'action': 'back'}))
     return kb.get_json()

@@ -10,7 +10,7 @@ const ITEM_ICON_KEYS = new Set([
 const TYPE_FALLBACK_ICONS: Record<string, string> = {
   weapon: '⚔️', armor_head: '🪖', armor_body: '🥋', armor_legs: '👖',
   armor_feet: '🥾', armor_hands: '🧤', necklace: '📿', ring: '💍',
-  consumable: '🧪', artifact: '✨', book: '📕', material: '📦',
+  consumable: '🧪', artifact: '✨', book: '📕', material: '📦', seal: '🧿',
 };
 
 function bookIconKey(slotType: string | null | undefined): string | null {
