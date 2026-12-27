@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Div, Spinner } from '@vkontakte/vkui';
+import { Avatar, Spinner } from '@vkontakte/vkui';
 import { getVkUser } from '../api';
 import type { Player, VkUser } from '../api';
+
+const CHARACTER_STATS = [
+  { icon: '💪', key: 'strength', label: 'Сила' },
+  { icon: '🏃', key: 'agility', label: 'Ловкость' },
+  { icon: '❤️', key: 'endurance', label: 'Выносливость' },
+  { icon: '🍀', key: 'luck', label: 'Удача' },
+  { icon: '🎯', key: 'accuracy', label: 'Точность' },
+  { icon: '🧠', key: 'concentration', label: 'Концентрация' },
+  { icon: '⚔️', key: 'attack', label: 'Атака' },
+  { icon: '🗡️', key: 'penetration', label: 'Пробивание' },
+  { icon: '🛡️', key: 'armor', label: 'Броня' },
+] as const;
 
 export default function Character({ player }: { player: Player | null }) {
   const [user, setUser] = useState<VkUser | null>(null);
@@ -15,49 +27,44 @@ export default function Character({ player }: { player: Player | null }) {
   const name = user ? `${user.first_name} ${user.last_name}` : 'Восходящий';
 
   return (
-    <>
-      <Div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <Avatar size={72} src={user?.photo_100}>{name.charAt(0)}</Avatar>
-        <div>
-          <div style={{ fontSize: 18, fontWeight: 600 }}>{name}</div>
-          <div style={{ color: 'var(--vkui--color_text_secondary)' }}>
-            Уровень {player.max_floor}
+    <section className="character-summary" aria-label="Сводка персонажа">
+      <div className="character-summary__profile">
+        <Avatar size={68} src={user?.photo_100} className="character-summary__avatar">{name.charAt(0)}</Avatar>
+        <div className="character-summary__identity">
+          <div className="character-summary__eyebrow">Путь восхождения</div>
+          <div className="character-summary__name">{name}</div>
+          <div className="character-summary__floor">Ступень {player.max_floor}<span aria-hidden="true"> · </span>восхождение</div>
+        </div>
+        <div className="character-summary__wallet" aria-label="Доходы и награды">
+          <div className="currency-chip">
+            <span className="currency-chip__icon" aria-hidden="true">🪙</span>
+            <strong>{player.gold}</strong>
+            <small>Золото</small>
+          </div>
+          <div className="currency-chip">
+            <span className="currency-chip__icon" aria-hidden="true">⭐</span>
+            <strong>{player.reputation}</strong>
+            <small>Репутация</small>
+          </div>
+          <div className="currency-chip">
+            <span className="currency-chip__icon" aria-hidden="true">💀</span>
+            <strong>{player.trophies}</strong>
+            <small>Трофеи</small>
           </div>
         </div>
-      </Div>
+      </div>
 
-      <Div>
-        <div style={{ background: 'var(--vkui--color_background_secondary)', borderRadius: 12, padding: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-            <div style={{ textAlign: 'center', flex: 1 }}>
-              <div>🪙 {player.gold}</div>
-              <div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Золото</div>
-            </div>
-            <div style={{ textAlign: 'center', flex: 1 }}>
-              <div>⭐ {player.reputation}</div>
-              <div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Репутация</div>
-            </div>
-            <div style={{ textAlign: 'center', flex: 1 }}>
-              <div>💀 {player.trophies}</div>
-              <div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Трофеи</div>
-            </div>
+      <div className="character-summary__rule" />
+
+      <div className="character-stats" role="list" aria-label="Характеристики">
+        {CHARACTER_STATS.map((stat) => (
+          <div className="character-stat" role="listitem" key={stat.key}>
+            <span className="character-stat__icon" aria-hidden="true">{stat.icon}</span>
+            <span className="character-stat__label">{stat.label}</span>
+            <strong className="character-stat__value">{player[stat.key]}</strong>
           </div>
-
-          <div style={{ height: 1, background: 'var(--vkui--color_separator_primary)', marginBottom: 12 }} />
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-            <div style={{ textAlign: 'center' }}><div>💪 {player.strength}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Сила</div></div>
-            <div style={{ textAlign: 'center' }}><div>🏃 {player.agility}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Ловкость</div></div>
-            <div style={{ textAlign: 'center' }}><div>❤️ {player.endurance}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Выносливость</div></div>
-            <div style={{ textAlign: 'center' }}><div>🍀 {player.luck}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Удача</div></div>
-            <div style={{ textAlign: 'center' }}><div>🎯 {player.accuracy}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Точность</div></div>
-            <div style={{ textAlign: 'center' }}><div>🧠 {player.concentration}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Концентрация</div></div>
-            <div style={{ textAlign: 'center' }}><div>⚔️ {player.attack}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Атака</div></div>
-            <div style={{ textAlign: 'center' }}><div>🗡️ {player.penetration}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Пробивание</div></div>
-            <div style={{ textAlign: 'center' }}><div>🛡️ {player.armor}</div><div style={{ color: 'var(--vkui--color_text_secondary)', fontSize: 13 }}>Броня</div></div>
-          </div>
-        </div>
-      </Div>
-    </>
+        ))}
+      </div>
+    </section>
   );
 }
