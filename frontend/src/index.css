@@ -559,7 +559,7 @@ body {
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.38), 0 0 18px rgba(117, 200, 170, 0.18);
 }
 
-.doll-slot.is-reserved {
+.doll-slot.is-cultivation.is-empty {
   cursor: default;
   color: var(--ink-gold);
   border-color: rgba(224, 193, 127, 0.55);
@@ -568,7 +568,7 @@ body {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.27), inset 0 0 0 3px rgba(219, 195, 134, 0.04);
 }
 
-.doll-slot.is-reserved:hover {
+.doll-slot.is-cultivation.is-empty:hover {
   border-color: rgba(238, 207, 141, 0.86);
   background: radial-gradient(circle at 50% 45%, rgba(103, 115, 80, 0.48), rgba(10, 26, 32, 0.87));
 }
@@ -615,7 +615,7 @@ body {
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.42);
 }
 
-.doll-slot.is-reserved .doll-slot__glyph {
+.doll-slot.is-cultivation .doll-slot__glyph {
   color: rgba(240, 211, 149, 0.92);
   font-size: calc(var(--slot-size) * 0.48);
 }
@@ -637,8 +637,12 @@ body {
   pointer-events: none;
 }
 
-.doll-slot.is-reserved .doll-slot__caption {
+.doll-slot.is-cultivation .doll-slot__caption {
   color: #e2c68c;
+}
+
+.doll-slot.is-cultivation.is-filled {
+  border-color: rgba(224, 193, 127, 0.66);
 }
 
 .doll-legend {

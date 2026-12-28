@@ -8,8 +8,10 @@ export interface EquipmentSlotDef {
   /** Позиция центра ячейки в процентах от сцены с силуэтом. */
   x: number;
   y: number;
-  reserved?: boolean;
+  cultivation?: boolean;
 }
+
+export const CULTIVATION_LEVEL_REQUIRED = 10;
 
 /**
  * Десять реальных слотов экипировки. Координаты подобраны по SVG-силуэту:
@@ -28,7 +30,7 @@ export const EQUIPMENT_SLOTS: EquipmentSlotDef[] = [
   { key: 'feet', label: 'Обувь', shortLabel: 'Обувь', glyph: '履', x: 50, y: 92 },
 ];
 
-/** Будущая техника культивации. Слот зарезервирован в интерфейсе, но пока не подключён к API. */
+/** Отдельный слот техники культивации. */
 export const CULTIVATION_SLOT: EquipmentSlotDef = {
   key: 'cultivation_technique',
   label: 'Техника культивации',
@@ -36,7 +38,7 @@ export const CULTIVATION_SLOT: EquipmentSlotDef = {
   glyph: '功',
   x: 50,
   y: 60.5,
-  reserved: true,
+  cultivation: true,
 };
 
 export const DOLL_SLOTS: EquipmentSlotDef[] = [
@@ -59,6 +61,7 @@ const SLOT_TO_TYPE: Record<string, string> = {
   necklace: 'necklace',
   ring1: 'ring',
   ring2: 'ring',
+  cultivation_technique: 'cultivation_technique',
 };
 
 const HAND_SLOTS = ['main_hand', 'off_hand'];
@@ -111,13 +114,16 @@ export function validateHands(main: ItemOut | null | undefined, off: ItemOut | n
 }
 
 /** Причина, по которой предмет нельзя положить в слот, или null, если можно. */
-export function equipError(item: ItemOut, slot: string, items: Record<string, ItemOut | null>): string | null {
+export function equipError(item: ItemOut, slot: string, items: Record<string, ItemOut | null>, playerLevel = Number.POSITIVE_INFINITY): string | null {
   const def = slotDef(slot);
-  if (!def || def.reserved) return 'Слот техники культивации пока не подключён.';
+  if (!def) return 'Такого слота экипировки нет.';
   if (!canEquipInSlot(item, slot)) {
     if (item.type === 'book') return 'Книги надеваются в слоты техник, а не на силуэт.';
     if (item.type === 'consumable' || item.type === 'material' || item.type === 'artifact') return 'Этот предмет нельзя экипировать.';
     return `«${item.name}» не подходит для слота «${def.label}».`;
+  }
+  if (slot === 'cultivation_technique' && playerLevel < CULTIVATION_LEVEL_REQUIRED) {
+    return 'Техника культивации доступна с 10-й ступени.';
   }
   if (!HAND_SLOTS.includes(slot)) return null;
   const main = slot === 'main_hand' ? item : items.main_hand;
@@ -134,23 +140,19 @@ export function unequipError(slot: string, items: Record<string, ItemOut | null>
 }
 
 /** Предпочтительный слот для действия «Надеть» по клику: сначала пустой подходящий. */
-export function preferredEquipSlot(item: ItemOut, items: Record<string, ItemOut | null>): string | null {
-  const possible = EQUIPMENT_SLOTS
-    .filter((slot) => getEquipError(item, slot.key, items) === null)
+export function preferredEquipSlot(item: ItemOut, items: Record<string, ItemOut | null>, playerLevel = Number.POSITIVE_INFINITY): string | null {
+  const possible = DOLL_SLOTS
+    .filter((slot) => equipError(item, slot.key, items, playerLevel) === null)
     .map((slot) => slot.key);
   if (possible.length === 0) return null;
   return possible.find((slot) => !items[slot]) ?? possible[0];
 }
 
-/**
- * Для осмысленного сообщения при клике «Надеть», когда ни один слот не подошёл:
- * возвращаем причину для наиболее очевидного слота.
- */
-export function getEquipError(item: ItemOut, slot: string, items: Record<string, ItemOut | null>): string | null {
-  return equipError(item, slot, items);
-}
-
-export function autoEquipError(item: ItemOut, items: Record<string, ItemOut | null>): string {
+export function autoEquipError(item: ItemOut, items: Record<string, ItemOut | null>, playerLevel = Number.POSITIVE_INFINITY): string {
+  if (item.type === 'cultivation_technique') {
+    if (playerLevel < CULTIVATION_LEVEL_REQUIRED) return 'Техника культивации доступна с 10-й ступени.';
+    return 'Не удалось надеть технику культивации.';
+  }
   if (item.type === 'book') return 'Книги надеваются в слоты техник, а не на силуэт.';
   if (item.type === 'weapon') {
     if (weaponGrip(item) === 'two_hand' && items.off_hand) return 'Двуручное оружие занимает обе руки — сначала освободи вторую руку.';

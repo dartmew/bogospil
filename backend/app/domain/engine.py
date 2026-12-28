@@ -17,6 +17,7 @@ class Combatant:
     armor: float
     penetration: float = 0.0
     luck: float = 0.0
+    crit_chance_bonus: float = 0.0
     crit_multiplier: float = 1.5
     burn_turns: int = 0
     burn_damage: int = 0
@@ -81,6 +82,7 @@ def player_to_combatant(player: PlayerStats) -> Combatant:
         armor=player.armor,
         penetration=player.penetration,
         luck=player.luck,
+        crit_chance_bonus=(player.passives or {}).get('crit_chance_bonus', 0) / 100,
         crit_multiplier=1.5 + player.crit_damage_bonus,
     )
 
@@ -93,7 +95,7 @@ def roll_attack(attacker: Combatant, defender: Combatant, rng: random.Random | N
         return AttackResult(hit=False, damage=0, crit=False)
 
     base = attacker.damage * rng.uniform(0.85, 1.15)
-    crit = rng.random() < combat.crit_chance(attacker.luck)
+    crit = rng.random() < min(0.95, combat.crit_chance(attacker.luck) + attacker.crit_chance_bonus)
     if crit:
         base *= attacker.crit_multiplier
     damage = combat.damage_after_mitigation(base, defender.armor, attacker.penetration)

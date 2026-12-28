@@ -38,8 +38,8 @@ export function EquipmentDoll({
           <div className="panel-eyebrow">Облачение на теле</div>
           <h2 id="doll-title" className="doll-title">Экипировка</h2>
         </div>
-        <div className="doll-counter" aria-label={`Занято слотов: ${filled} из 10`}>
-          <span>{filled}</span><small>/ 10</small>
+        <div className="doll-counter" aria-label={`Занято слотов: ${filled} из ${DOLL_SLOTS.length}`}>
+          <span>{filled}</span><small>/ {DOLL_SLOTS.length}</small>
         </div>
       </header>
 
@@ -59,22 +59,20 @@ export function EquipmentDoll({
         />
 
         {DOLL_SLOTS.map((slot) => {
-          const item = slot.reserved ? null : items[slot.key] ?? null;
+          const item = items[slot.key] ?? null;
           const isTarget = highlightedSlot === slot.key;
           const isSource = draggedSlot === slot.key;
           const classNames = [
             'doll-slot',
             item ? 'is-filled' : 'is-empty',
-            slot.reserved ? 'is-reserved' : '',
+            slot.cultivation ? 'is-cultivation' : '',
             isSource ? 'is-drag-source' : '',
             isTarget ? (highlightedSlotValid ? 'is-drop-valid' : 'is-drop-invalid') : '',
           ].filter(Boolean).join(' ');
 
-          const ariaLabel = slot.reserved
-            ? 'Техника культивации. Отдельный слот зарезервирован для будущей техники культивации; пока пуст.'
-            : item
-              ? `${slot.label}: ${item.name}. Нажми, чтобы открыть описание или снять предмет; для снятия перетащи его в пространственное кольцо.`
-              : `${slot.label}: пусто. Нажми, чтобы выбрать предмет из пространственного кольца.`;
+          const ariaLabel = item
+            ? `${slot.label}: ${item.name}. Нажми, чтобы открыть описание или снять предмет; для снятия перетащи его в пространственное кольцо.`
+            : `${slot.label}: пусто. Нажми, чтобы выбрать предмет из пространственного кольца.`;
 
           return (
             <div
@@ -83,14 +81,14 @@ export function EquipmentDoll({
               tabIndex={0}
               data-equip-slot={slot.key}
               aria-label={ariaLabel}
-              title={slot.reserved ? 'Техника культивации — слот пока зарезервирован' : `${slot.label}: ${item?.name ?? 'пусто'}`}
+              title={`${slot.label}: ${item?.name ?? 'пусто'}`}
               className={classNames}
               style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
               onPointerDown={(event) => onSlotPointerDown(event, slot, item)}
               onPointerMove={onSlotPointerMove}
               onPointerUp={onSlotPointerUp}
               onPointerCancel={onSlotPointerCancel}
-              onClick={!item && !slot.reserved ? () => onSlotActivate(slot, null) : undefined}
+              onClick={!item ? () => onSlotActivate(slot, null) : undefined}
               onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();

@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.domain.engine import PlayerStats
 from app.domain.monster import Archetype as DomainArchetype
+from app.application.cultivation import CULTIVATION_SLOT, equipped_cultivation_effects
 from app.application.stances import stance_bonuses
 from app.infrastructure.db import async_session
 from app.infrastructure.models import (
@@ -23,6 +24,17 @@ PASSIVE_STAT_KEYS = {
 
 PASSIVE_EXTRA_KEYS = (
     'crit_damage_bonus',
+    'crit_chance_bonus',
+    'physical_damage_percent',
+    'spell_damage_percent',
+    'skill_damage_percent',
+    'all_damage_percent',
+    'damage_taken_percent',
+    'armor_percent',
+    'penetration_bonus',
+    'escape_chance_bonus',
+    'burn_turns_bonus',
+    'cooldown_delta',
     'burn_spell_bonus_percent',
     'burn_damage_reduction_percent',
     'dodge_counter_percent',
@@ -58,6 +70,9 @@ def equipment_bonuses(eq_rows) -> dict:
             continue
         fx = item.effects or {}
         slot_name = getattr(slot, 'slot', slot)
+        if slot_name == CULTIVATION_SLOT:
+            # Бонусы техники культивации складываются в passives ниже, чтобы не удвоить их.
+            continue
         if slot_name in ('weapon', 'main_hand', 'off_hand'):
             weapon_damage += fx.get('damage', 0)
             penetration += fx.get('penetration', 0)
@@ -80,13 +95,19 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
     )).all()
     b = equipment_bonuses(eq_rows)
     stance = stance_bonuses(eq_rows, getattr(player, 'stance', None))
+    cultivation_effects = next((
+        item.effects or {} for slot, item in eq_rows
+        if item is not None and getattr(slot, 'slot', slot) == CULTIVATION_SLOT
+    ), {})
 
     passive_rows = (await session.execute(
         select(SkillSlot, Skill)
         .join(Skill, SkillSlot.skill_id == Skill.id)
         .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'passive')
     )).all()
-    p = passive_bonuses([skill.effects or {} for _, skill in passive_rows])
+    p = passive_bonuses([skill.effects or {} for _, skill in passive_rows] + [cultivation_effects])
+    armor = max(0.0, (b['armor'] + p['armor'] + stance['armor']) * (1 + p.get('armor_percent', 0) / 100))
+    penetration = b['penetration'] + p.get('penetration_bonus', 0) + stance['penetration']
 
     return PlayerStats(
         strength=player.strength + p['strength'],
@@ -98,8 +119,8 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
         hp=player.hp,
         trauma_count=player.trauma_count,
         weapon_damage=b['weapon_damage'] + stance['weapon_damage'],
-        armor=b['armor'] + p['armor'] + stance['armor'],
-        penetration=b['penetration'] + stance['penetration'],
+        armor=armor,
+        penetration=penetration,
         hp_bonus_percent=p['hp_bonus_percent'],
         crit_damage_bonus=p['crit_damage_bonus'],
         passives=p,
@@ -117,7 +138,8 @@ async def get_player_passive_bonuses(vk_id: int) -> dict:
             .join(SkillSlot, SkillSlot.skill_id == Skill.id)
             .where(SkillSlot.player_id == player.id, SkillSlot.slot_type == 'passive')
         )).all()
-        return passive_bonuses([effects or {} for (effects,) in rows])
+        cultivation_effects = await equipped_cultivation_effects(session, player.id)
+        return passive_bonuses([effects or {} for (effects,) in rows] + [cultivation_effects])
 
 
 async def passive_hp_bonus(session, player_id: int) -> float:
@@ -126,7 +148,11 @@ async def passive_hp_bonus(session, player_id: int) -> float:
         .join(Skill, SkillSlot.skill_id == Skill.id)
         .where(SkillSlot.player_id == player_id, SkillSlot.slot_type == 'passive')
     )).all()
-    return sum((skill.effects or {}).get('hp_bonus_percent', 0) for _, skill in rows)
+    cultivation_effects = await equipped_cultivation_effects(session, player_id)
+    return (
+        sum((skill.effects or {}).get('hp_bonus_percent', 0) for _, skill in rows)
+        + cultivation_effects.get('hp_bonus_percent', 0)
+    )
 
 
 def to_domain_archetype(a: ORMArchetype) -> DomainArchetype:

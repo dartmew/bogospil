@@ -38,7 +38,7 @@ export default function App() {
                     <PanelHeader>Персонаж</PanelHeader>
                     <main className="character-page">
                       <Character player={player} />
-                      <Inventory onChanged={refreshPlayer} />
+                      <Inventory onChanged={refreshPlayer} playerLevel={player?.max_floor ?? 0} />
                     </main>
                   </Panel>
                 </View>

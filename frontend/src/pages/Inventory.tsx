@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Alert, Spinner } from '@vkontakte/vkui';
 import {
@@ -10,7 +10,7 @@ import { EquipmentDoll } from '../components/EquipmentDoll';
 import { ItemIcon } from '../components/ItemIcon';
 import { SpatialRing } from '../components/SpatialRing';
 import {
-  autoEquipError, equippedMap, equipError, preferredEquipSlot, slotDef, unequipError,
+  autoEquipError, CULTIVATION_LEVEL_REQUIRED, equippedMap, equipError, preferredEquipSlot, slotDef, unequipError,
   type EquipmentSlotDef,
 } from '../equipmentSlots';
 
@@ -52,7 +52,7 @@ function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Не удалось выполнить действие.';
 }
 
-export default function Inventory({ onChanged }: { onChanged: () => void }) {
+export default function Inventory({ onChanged, playerLevel }: { onChanged: () => void; playerLevel: number }) {
   const [inventory, setInventory] = useState<InventoryItemOut[]>([]);
   const [equipment, setEquipment] = useState<EquipmentOut[]>([]);
   const [skills, setSkills] = useState<SkillSlotOut[]>([]);
@@ -123,7 +123,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
   };
 
   /** Возвращает, что находится под курсором/пальцем и можно ли туда уронить предмет. */
-  const resolveDrop = (session: DragSession): { target: DropTarget | null; error: string | null } => {
+  const resolveDrop = useCallback((session: DragSession): { target: DropTarget | null; error: string | null } => {
     const element = document.elementFromPoint(session.x, session.y);
     if (!element) return { target: null, error: null };
 
@@ -133,7 +133,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
       if (session.source.kind === 'inventory') {
         return {
           target: { kind: 'slot', slot },
-          error: equipError(session.source.item, slot, itemsRef.current),
+          error: equipError(session.source.item, slot, itemsRef.current, playerLevel),
         };
       }
       if (slot === session.source.slot) return { target: null, error: null };
@@ -154,7 +154,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     }
 
     return { target: null, error: null };
-  };
+  }, [playerLevel]);
 
   const clearLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -289,10 +289,10 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [dragView?.active]);
+  }, [dragView?.active, resolveDrop]);
 
   const performEquip = async (item: ItemOut, slot: string) => {
-    const reason = equipError(item, slot, itemsRef.current);
+    const reason = equipError(item, slot, itemsRef.current, playerLevel);
     if (reason) {
       notify('error', reason);
       return;
@@ -351,26 +351,22 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
   };
 
   const openSlot = (slot: EquipmentSlotDef, item: ItemOut | null) => {
-    if (slot.reserved) {
-      notify('info', 'Слот техники культивации пока зарезервирован: сама техника появится позже.');
+    if (slot.cultivation && !item && playerLevel < CULTIVATION_LEVEL_REQUIRED) {
+      notify('info', `Техника культивации доступна с ${CULTIVATION_LEVEL_REQUIRED}-й ступени.`);
       return;
     }
     setEquipSheet({ slot: slot.key, item });
   };
 
   const handleSlotPointerDown = (event: ReactPointerEvent<HTMLDivElement>, slot: EquipmentSlotDef, item: ItemOut | null) => {
-    if (slot.reserved) {
-      openSlot(slot, null);
-      return;
-    }
     if (!item) return;
     beginPress(event, { kind: 'equipment', slot: slot.key, item });
   };
 
   const equipFromSheet = async (item: ItemOut) => {
-    const slot = preferredEquipSlot(item, itemsRef.current);
+    const slot = preferredEquipSlot(item, itemsRef.current, playerLevel);
     if (!slot) {
-      notify('error', autoEquipError(item, itemsRef.current));
+      notify('error', autoEquipError(item, itemsRef.current, playerLevel));
       return;
     }
     await performEquip(item, slot);
@@ -640,7 +636,7 @@ export default function Inventory({ onChanged }: { onChanged: () => void }) {
             ...(equipSheet.item
               ? [{ title: 'Снять', mode: 'default' as const, autoCloseDisabled: true, action: () => { setEquipSheet(null); void performUnequip(equipSheet.slot); } }]
               : inventory
-                  .filter((i) => equipError(i.item, equipSheet.slot, items) === null)
+                  .filter((i) => equipError(i.item, equipSheet.slot, items, playerLevel) === null)
                   .map((i) => ({
                     title: i.item.name,
                     mode: 'default' as const,

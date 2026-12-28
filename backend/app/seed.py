@@ -61,6 +61,48 @@ ITEMS = [
      'stackable': True, 'effects': {}, 'description': 'Лунный цветок. Материал для алхимии и продажи.'},
     {'key': 'moon_dew', 'name': 'Лунная роса', 'type': 'material', 'tier': 1, 'rarity': 'rare',
      'stackable': True, 'effects': {}, 'description': 'Лунная роса. Редкий алхимический материал.'},
+    {'key': 'cult_heavenly_blade', 'name': 'Небесный клинок', 'type': 'cultivation_technique',
+     'tier': 10, 'rarity': 'epic', 'effects': {
+         'required_level': 10,
+         'growth': {'strength': 1.25, 'concentration': 0.80},
+         'physical_damage_percent': 15, 'penetration_bonus': 2,
+         'accuracy_bonus': -2, 'armor_percent': -15,
+     }, 'description': 'Путь предельной остроты. Рост Силы ×1.25, рост Концентрации ×0.80. '
+                      '+15% физического урона и +2 пробивания; −2 к Точности и −15% брони.'},
+    {'key': 'cult_wind_shadow', 'name': 'Тень на ветру', 'type': 'cultivation_technique',
+     'tier': 10, 'rarity': 'epic', 'effects': {
+         'required_level': 10,
+         'growth': {'agility': 1.25, 'endurance': 0.80},
+         'crit_chance_bonus': 5, 'crit_damage_bonus': 0.25, 'escape_chance_bonus': 10,
+         'hp_bonus_percent': -15, 'armor_percent': -15,
+     }, 'description': 'Путь молниеносного удара. Рост Ловкости ×1.25, рост Выносливости ×0.80. '
+                      '+5 п.п. шанса крита, критический урон ×1.75 и +10 п.п. к побегу; '
+                      '−15% максимального HP и −15% брони.'},
+    {'key': 'cult_immovable_rock', 'name': 'Незыблемая скала', 'type': 'cultivation_technique',
+     'tier': 10, 'rarity': 'epic', 'effects': {
+         'required_level': 10,
+         'growth': {'endurance': 1.25, 'agility': 0.80},
+         'armor_percent': 15, 'damage_taken_percent': -10,
+         'agility_bonus': -2, 'all_damage_percent': -15,
+     }, 'description': 'Путь несокрушимой плоти. Рост Выносливости ×1.25, рост Ловкости ×0.80. '
+                      '+15% брони и −10% получаемого урона; −2 Ловкости и −15% всего исходящего урона.'},
+    {'key': 'cult_heart_flame', 'name': 'Пламя сердца', 'type': 'cultivation_technique',
+     'tier': 10, 'rarity': 'epic', 'effects': {
+         'required_level': 10,
+         'growth': {'concentration': 1.25, 'strength': 0.80},
+         'spell_damage_percent': 20, 'burn_turns_bonus': 1,
+         'physical_damage_percent': -15, 'armor_percent': -15,
+     }, 'description': 'Путь внутреннего огня. Рост Концентрации ×1.25, рост Силы ×0.80. '
+                      '+20% урона заклинаний и горение длится на 1 тик дольше; '
+                      '−15% физического урона и −15% брони.'},
+    {'key': 'cult_qi_circulation', 'name': 'Круговорот Ци', 'type': 'cultivation_technique',
+     'tier': 10, 'rarity': 'epic', 'effects': {
+         'required_level': 10,
+         'growth': {'agility': 1.15, 'concentration': 1.15, 'strength': 0.85, 'endurance': 0.85},
+         'cooldown_delta': -1, 'skill_damage_percent': -15, 'hp_bonus_percent': -15,
+     }, 'description': 'Путь стремительного потока. Рост Ловкости и Концентрации ×1.15, '
+                      'рост Силы и Выносливости ×0.85. −1 ход к кулдауну активных техник '
+                      '(не ниже 1), но −15% урона активных техник и −15% максимального HP.'},
 ]
 
 SKILLS = [

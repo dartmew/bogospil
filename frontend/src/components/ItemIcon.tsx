@@ -12,6 +12,15 @@ const TYPE_FALLBACK_ICONS: Record<string, string> = {
   weapon: '⚔️', armor_head: '🪖', armor_body: '🥋', armor_legs: '👖',
   armor_feet: '🥾', armor_hands: '🧤', necklace: '📿', ring: '💍',
   consumable: '🧪', artifact: '✨', book: '📕', material: '📦', seal: '🧿',
+  cultivation_technique: '☯️',
+};
+
+const CULTIVATION_GLYPHS: Record<string, string> = {
+  cult_heavenly_blade: '剑',
+  cult_wind_shadow: '影',
+  cult_immovable_rock: '山',
+  cult_heart_flame: '焰',
+  cult_qi_circulation: '气',
 };
 
 function bookIconKey(slotType: string | null | undefined): string | null {
@@ -46,6 +55,23 @@ export function ItemIcon({ item, iconKey, bookSlotType = null, size = 32 }: Item
   }
 
   if (!item) return null;
+  if (item.type === 'cultivation_technique' && CULTIVATION_GLYPHS[item.key]) {
+    return (
+      <span
+        aria-hidden="true"
+        style={{
+          color: '#f1d99e',
+          fontFamily: '"STKaiti", KaiTi, "SimSun", "Times New Roman", serif',
+          fontSize: size * 0.86,
+          fontWeight: 700,
+          lineHeight: 1,
+          textShadow: '0 0 12px rgba(231, 191, 113, 0.38), 0 2px 2px rgba(0, 0, 0, 0.4)',
+        }}
+      >
+        {CULTIVATION_GLYPHS[item.key]}
+      </span>
+    );
+  }
   const fallback = item.type === 'book'
     ? (bookSlotType === 'passive' ? '📗' : '📕')
     : (TYPE_FALLBACK_ICONS[item.type] ?? '📦');

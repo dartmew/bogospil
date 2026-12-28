@@ -9,6 +9,7 @@ from app.application.combat import (
     _victory, do_attack, start_battle_from_event, start_mimic_battle, start_rest_ambush, use_skill,
 )
 from app.application.combat_stats import get_player_passive_bonuses, to_combat_stats
+from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_PRICES
 from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
 )
@@ -877,4 +878,142 @@ def test_rest_ambush_never_generates_guardian(db_ready, redis_ready):
         assert monster.is_guardian is False
         assert monster.archetype_key in {'brute', 'runner', 'shooter'}
         assert await progression.is_battling(TEST_VK_ID) is True
+    run_test(scenario)
+
+
+def test_cultivation_view_and_purchase_need_level_gold_and_reputation(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        view = await pavilion.get_cultivation_view(TEST_VK_ID)
+        assert len(view.offers) == 5
+        assert {offer.key for offer in view.offers} == set(CULTIVATION_PRICES)
+        assert all(offer.locked for offer in view.offers)
+        offer = next(offer for offer in view.offers if offer.key == 'cult_heavenly_blade')
+        assert (offer.gold_price, offer.reputation_price) == (3000, 500)
+
+        async def set_player(**values):
+            async with async_session() as session:
+                stored = (await session.execute(
+                    select(Player).where(Player.vk_id == TEST_VK_ID)
+                )).scalar_one()
+                for name, value in values.items():
+                    setattr(stored, name, value)
+                await session.commit()
+
+        await set_player(max_floor=9, gold=100_000, reputation=10_000)
+        result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.LEVEL_TOO_LOW
+        assert result.required_level == CULTIVATION_LEVEL_REQUIRED == 10
+        assert await _inventory(player.id) == {'potion_hp': 2, 'sword_t1': 1, 'book_power_strike': 1}
+
+        await set_player(max_floor=10, gold=2999, reputation=10_000)
+        result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.NOT_ENOUGH_GOLD
+        assert (await get_or_create_player(TEST_VK_ID)).gold == 2999
+
+        await set_player(gold=3000, reputation=499)
+        result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.NOT_ENOUGH_REPUTATION
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.reputation) == (3000, 499)
+        assert 'cult_heavenly_blade' not in await _inventory(player.id)
+
+        await set_player(gold=3000, reputation=500)
+        result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.OK
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.reputation) == (0, 0)
+        assert (await _inventory(player.id)).get('cult_heavenly_blade') == 1
+    run_test(scenario)
+
+
+def test_cultivation_training_uses_growth_multipliers(db_ready, redis_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.max_floor = 10
+            stored.current_floor = 10
+            stored.strength_progress = 59.0
+            item = await _item_by_key(session, 'cult_heavenly_blade')
+            session.add(EquipmentSlot(player_id=player.id, slot='cultivation_technique', item_id=item.id))
+            await session.commit()
+            leveled = await award_training(session, stored, TEST_VK_ID, 'strength')
+            assert leveled is True
+            assert stored.strength == 6
+            assert stored.strength_progress == 0.25
+            await award_training(session, stored, TEST_VK_ID, 'concentration')
+            assert stored.concentration_progress == 0.80
+            await session.commit()
+    run_test(scenario)
+
+
+def test_cultivation_modifiers_apply_through_combat_stats(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            body = await _item_by_key(session, 'body_t1')
+            item = await _item_by_key(session, 'cult_heavenly_blade')
+            session.add(EquipmentSlot(player_id=player.id, slot='body', item_id=body.id))
+            session.add(EquipmentSlot(player_id=player.id, slot='cultivation_technique', item_id=item.id))
+            await session.commit()
+            stats = await to_combat_stats(session, stored)
+            assert stats.accuracy == stored.accuracy - 2
+            assert stats.penetration == 2
+            assert abs(stats.armor - 2.55) < 1e-9
+            assert stats.passives['physical_damage_percent'] == 15
+            assert stats.passives['armor_percent'] == -15
+            assert 'growth' not in stats.passives
+    run_test(scenario)
+
+
+def test_cultivation_heart_flame_extends_burn_and_qi_shortens_cooldown(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.concentration = 100
+            fire = (await session.execute(select(Skill).where(Skill.key == 'fireball'))).scalar_one()
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=fire.id))
+            item = await _item_by_key(session, 'cult_heart_flame')
+            session.add(EquipmentSlot(player_id=player.id, slot='cultivation_technique', item_id=item.id))
+            await session.commit()
+            fire_id = fire.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=2000, max_hp=2000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+        turn = await use_skill(TEST_VK_ID, fire_id)
+        assert turn.player_hit.hit is True
+        assert turn.player_hit.damage > 0
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.burn_turns == 3
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            qi = await _item_by_key(session, 'cult_qi_circulation')
+            row = (await session.execute(
+                select(EquipmentSlot).where(
+                    EquipmentSlot.player_id == player.id,
+                    EquipmentSlot.slot == 'cultivation_technique',
+                )
+            )).scalar_one()
+            row.item_id = qi.id
+            await session.commit()
+        await SkillCooldownRepository().clear(TEST_VK_ID)
+        turn = await use_skill(TEST_VK_ID, fire_id)
+        assert turn.player_hit.hit is True
+        cooldowns = await SkillCooldownRepository().get(TEST_VK_ID)
+        assert cooldowns[str(fire_id)] == 2
     run_test(scenario)
