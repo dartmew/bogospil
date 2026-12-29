@@ -1,8 +1,11 @@
 import asyncio
+from datetime import timedelta
 
 import httpx
 from sqlalchemy import select
 
+from app.application import economy
+from app.application.food import utc_now
 from app.application.inventory import add_item_to_inventory
 from app.application.players import get_or_create_player
 from app.infrastructure.battle_potion_repository import BattlePotionRepository
@@ -405,4 +408,66 @@ def test_load_200_concurrent_requests(db_ready):
 
             codes = await asyncio.gather(*[hit(i) for i in range(200)])
             assert codes == [200] * 200
+    run_test(scenario)
+
+
+def test_player_api_exposes_food_buff_remaining_and_effective_stats(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1000
+            stored.satiety = 0
+            stored.hp = 1
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'bull_heart')
+        assert result.status.value == 'ok'
+
+        async with _client() as c:
+            r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+            assert r.status_code == 200
+            body = r.json()
+            assert body['food_buff']['stat'] == 'strength'
+            assert body['food_buff']['stat_label'] == 'Сила'
+            assert body['food_buff']['name'] == 'Бычье сердце с гарниром'
+            assert body['food_buff']['bonus'] == 3
+            assert 5300 < body['food_buff']['remaining_seconds'] <= 5400
+            assert 5300 < body['food_cooldown_remaining_seconds'] <= 5400
+            # В ответе остаётся базовый стат, но боевые производные уже с баффом.
+            assert body['strength'] == 5
+            assert body['attack'] == 16
+            assert (body['hp'], body['max_hp']) == (45, 45)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1000
+            stored.satiety = 100
+            stored.hp = 1
+            stored.food_buff_stat = None
+            stored.food_buff_until = None
+            stored.food_cooldown_until = None
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'bear_liver')
+        assert result.status.value == 'ok'
+        async with _client() as c:
+            body = (await c.get('/players', params={'vk_user_id': TEST_VK_ID})).json()
+            assert body['food_buff']['stat'] == 'endurance'
+            assert body['endurance'] == 5
+            assert (body['hp'], body['max_hp']) == (60, 60)
+
+            # Бафф Выносливости истёк: HP и максимум снова 45, КД ещё не прошёл.
+            async with async_session() as session:
+                stored = (await session.execute(
+                    select(Player).where(Player.vk_id == TEST_VK_ID)
+                )).scalar_one()
+                stored.food_buff_until = utc_now() - timedelta(seconds=1)
+                await session.commit()
+            body = (await c.get('/players', params={'vk_user_id': TEST_VK_ID})).json()
+            assert body['food_buff'] is None
+            assert (body['hp'], body['max_hp']) == (45, 45)
+            assert body['food_cooldown_remaining_seconds'] > 5300
     run_test(scenario)

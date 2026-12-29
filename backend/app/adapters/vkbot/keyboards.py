@@ -245,12 +245,16 @@ def death_keyboard() -> str:
 
 
 def tavern_keyboard() -> str:
-    return (
-        Keyboard(one_time=False, inline=False)
-        .add(Text('Поесть'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('В город'))
-        .get_json()
-    )
+    kb = Keyboard(one_time=False, inline=False)
+    kb.add(Text('Простое блюдо'))
+    kb.add(Text('Бычье сердце с гарниром'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('Перепелка в горшочке'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('Медвежья печень жареная'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('Жареный тофу'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('В город'))
+    return kb.get_json()
 
 
 def guild_keyboard() -> str:

@@ -1,4 +1,15 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
+
+
+class FoodBuffOut(BaseModel):
+    stat: str
+    stat_label: str
+    name: str
+    bonus: int
+    expires_at: datetime
+    remaining_seconds: int
 
 
 class PlayerOut(BaseModel):
@@ -21,6 +32,8 @@ class PlayerOut(BaseModel):
     attack: int
     armor: int
     penetration: int
+    food_buff: FoodBuffOut | None = None
+    food_cooldown_remaining_seconds: int = 0
 
 
 class ItemOut(BaseModel):

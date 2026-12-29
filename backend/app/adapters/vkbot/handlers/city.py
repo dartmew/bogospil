@@ -1,6 +1,7 @@
 from vkbottle.bot import Message
 
 from app.application import alchemy, economy, pavilion, players, progression, shop
+from app.application.food import FOOD_BY_KEY, FOOD_BY_NAME, FOOD_OFFERS, STAT_LABELS, format_duration
 from app.application.statuses import BuyStatus, EatStatus, PavilionStatus, ShopStatus, SmeltStatus, TraumaStatus
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
@@ -70,24 +71,76 @@ async def sect_quarter_handler(message: Message) -> None:
 async def tavern_handler(message: Message) -> None:
     if await blocked(message):
         return
+    view = await economy.get_tavern_view(message.from_id)
     await message.answer(
-        'Ты в трактире «Пьяный Феникс». Хлеб: полная сытость за 15 золота.',
+        _tavern_text(view),
         keyboard=tavern_keyboard(), attachment=location_attachment('tavern'),
     )
 
 
-@bot.on.message(text='Поесть')
+def _tavern_text(view: economy.TavernView) -> str:
+    player = view.player
+    shown_hp = min(player.hp, view.max_hp)
+    lines = [
+        '🍲 Трактир «Пьяный Феникс»',
+        f'🪙 Золото: {player.gold} · ❤️ HP: {shown_hp}/{view.max_hp} · 🍖 Сытость: {player.satiety}%',
+        '',
+    ]
+    if view.active_buff is not None:
+        buff = view.active_buff
+        lines.append(
+            f'✨ Действует: {buff.name} — {buff.stat_label} +{buff.bonus}. '
+            f'Осталось {format_duration(buff.remaining_seconds)}.'
+        )
+    else:
+        lines.append('✨ Активного пищевого бонуса нет.')
+    if view.cooldown_seconds:
+        lines.append(f'⏳ Следующее особое блюдо доступно через {format_duration(view.cooldown_seconds)}.')
+    else:
+        lines.append('Особые блюда можно заказывать.')
+    lines += ['', 'Меню:']
+    for offer in FOOD_OFFERS:
+        if offer.special:
+            lines.append(f'• {offer.name} — {offer.price} 🪙 · {STAT_LABELS[offer.stat]} +{offer.bonus} на 90 минут')
+        else:
+            lines.append(f'• {offer.name} — {offer.price} 🪙 · без бонуса')
+    lines += [
+        '',
+        'Любая еда восстанавливает сытость и HP до полного.',
+        'Кулдаун 90 минут действует только на особые блюда. Простое можно есть без кулдауна, пока ты не сыт до предела.',
+        'Смерть снимает бафф, но не кулдаун.',
+    ]
+    return '\n'.join(lines)
+
+
+@bot.on.message(text=[offer.name for offer in FOOD_OFFERS] + ['Поесть'])
 async def eat_handler(message: Message) -> None:
     if await blocked(message):
         return
-    status, player = await economy.eat_food(message.from_id)
-    if status == EatStatus.FULL:
-        text = 'Ты и так сыт.'
-    elif status == EatStatus.NO_GOLD:
-        text = 'Не хватает золота (нужно 15).'
+    offer = FOOD_BY_NAME.get(message.text) or FOOD_BY_KEY['simple_meal']
+    result = await economy.eat_food(message.from_id, offer.key)
+    if result.status == EatStatus.OK:
+        text = f'Ты съел «{offer.name}».'
+        if result.healed:
+            text += f'\n❤️ Восстановлено HP: {result.healed}.'
+        else:
+            text += '\n❤️ HP уже было полным.'
+        text += '\n🍖 Сытость: 100%.'
+        if result.buff is not None:
+            text += f'\n✨ {result.buff.name}: {result.buff.stat_label} +{result.buff.bonus} на 90 минут.'
+    elif result.status == EatStatus.FULL:
+        text = 'Ты уже сыт до предела. Простое блюдо не поместится; если нужен пищевой бонус, выбери особое блюдо.'
+    elif result.status == EatStatus.NO_GOLD:
+        text = f'Не хватает золота: «{offer.name}» стоит {offer.price} 🪙.'
+    elif result.status == EatStatus.COOLDOWN:
+        text = (
+            f'⏳ Особые блюда ещё на перерыве. Осталось {format_duration(result.cooldown_seconds)}. '
+            'Простое блюдо по-прежнему доступно, если ты не сыт.'
+        )
     else:
-        text = 'Ты съел хлеб и наелся досыта.'
-    await message.answer(text, keyboard=tavern_keyboard())
+        text = 'Такого блюда в Трактире нет.'
+    view = await economy.get_tavern_view(message.from_id)
+    await message.answer(text + '\n\n' + _tavern_text(view), keyboard=tavern_keyboard())
 
 
 @bot.on.message(text='Персонаж')

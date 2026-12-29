@@ -1,5 +1,6 @@
 import asyncio
 import random
+from datetime import timedelta
 
 from sqlalchemy import select
 
@@ -8,14 +9,15 @@ from app.application.alchemy import get_beast_core_count, smelt_beast_cores
 from app.application.combat import (
     _victory, do_attack, start_battle_from_event, start_mimic_battle, start_rest_ambush, use_skill,
 )
-from app.application.combat_stats import get_player_passive_bonuses, to_combat_stats
+from app.application.combat_stats import get_player_passive_bonuses, max_hp_for, to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_PRICES
+from app.application.food import FOOD_BY_KEY, active_food_buff, utc_now
 from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
 )
-from app.application.players import get_or_create_player
+from app.application.players import apply_death_penalty, get_or_create_player
 from app.application.training import TRAINING_BATTLE_CAP, award_training
-from app.application.statuses import PavilionStatus, PotionStatus, RestStatus, ShopStatus
+from app.application.statuses import EatStatus, PavilionStatus, PotionStatus, RestStatus, ShopStatus
 from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.handlers import movement as movement_handlers
@@ -1016,4 +1018,229 @@ def test_cultivation_heart_flame_extends_burn_and_qi_shortens_cooldown(db_ready,
         assert turn.player_hit.hit is True
         cooldowns = await SkillCooldownRepository().get(TEST_VK_ID)
         assert cooldowns[str(fire_id)] == 2
+    run_test(scenario)
+
+
+def test_tavern_simple_meal_restores_satiety_and_hp(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.satiety = 30
+            stored.hp = 5
+            stored.gold = 100
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
+        assert result.status == EatStatus.OK
+        assert result.meal.name == 'Простое блюдо'
+        assert result.healed == 40
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (85, 100, 45)
+        assert fresh.food_buff_stat is None
+        assert fresh.food_cooldown_until is None
+
+        # Сытый игрок не может заказать простое блюдо даже ради лечения.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.hp = 10
+            stored.gold = 100
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
+        assert result.status == EatStatus.FULL
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.hp) == (100, 10)
+
+        # При голоде и нехватке золота блюдо не выдаётся и не списывает остаток.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.satiety = 50
+            stored.gold = 14
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
+        assert result.status == EatStatus.NO_GOLD
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (14, 50, 10)
+    run_test(scenario)
+
+
+def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1000
+            stored.satiety = 0
+            stored.hp = 1
+            await session.commit()
+
+        result = await economy.eat_food(TEST_VK_ID, 'bull_heart')
+        assert result.status == EatStatus.OK
+        assert result.meal.name == 'Бычье сердце с гарниром'
+        assert result.healed == 44
+        assert result.buff is not None
+        assert (result.buff.stat, result.buff.stat_label, result.buff.bonus) == ('strength', 'Сила', 3)
+        assert 5390 <= result.buff.remaining_seconds <= 5400
+        assert 5390 <= result.cooldown_seconds <= 5400
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (850, 100, 45)
+        assert fresh.food_buff_stat == 'strength'
+        assert fresh.food_buff_until is not None
+        assert fresh.food_cooldown_until is not None
+        first_buff_until = fresh.food_buff_until
+        first_cooldown_until = fresh.food_cooldown_until
+
+        view = await economy.get_tavern_view(TEST_VK_ID)
+        assert view.active_buff is not None
+        assert view.active_buff.name == 'Бычье сердце с гарниром'
+        assert view.cooldown_seconds > 5300
+        assert view.max_hp == 45
+
+        result = await economy.eat_food(TEST_VK_ID, 'quail_pot')
+        assert result.status == EatStatus.COOLDOWN
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 850
+
+        # Простое блюдо не входит в общий кулдаун и не снимает активный бафф.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.satiety = 30
+            stored.hp = 10
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
+        assert result.status == EatStatus.OK
+        assert result.healed == 35
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (835, 45, 100)
+        assert fresh.food_buff_stat == 'strength'
+        assert fresh.food_buff_until == first_buff_until
+        assert fresh.food_cooldown_until == first_cooldown_until
+
+        # Особое блюдо можно заказать при полной сытости, когда КД уже прошёл.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 200
+            stored.hp = 1
+            stored.satiety = 100
+            stored.food_buff_stat = None
+            stored.food_buff_until = None
+            stored.food_cooldown_until = utc_now() - timedelta(seconds=1)
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'fried_tofu')
+        assert result.status == EatStatus.OK
+        assert result.cooldown_seconds > 5300
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (50, 45, 100)
+        assert fresh.food_buff_stat == 'concentration'
+    run_test(scenario)
+
+
+def test_each_special_food_buffs_its_stat_and_heals_to_full(db_ready, redis_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        specials = ('bull_heart', 'quail_pot', 'bear_liver', 'fried_tofu')
+        for key in specials:
+            async with async_session() as session:
+                stored = (await session.execute(
+                    select(Player).where(Player.vk_id == TEST_VK_ID)
+                )).scalar_one()
+                stored.gold = 1000
+                stored.satiety = 100
+                stored.hp = 1
+                stored.food_buff_stat = None
+                stored.food_buff_until = None
+                stored.food_cooldown_until = None
+                await session.commit()
+
+            result = await economy.eat_food(TEST_VK_ID, key)
+            assert result.status == EatStatus.OK
+            offer = FOOD_BY_KEY[key]
+            async with async_session() as session:
+                stored = (await session.execute(
+                    select(Player).where(Player.vk_id == TEST_VK_ID)
+                )).scalar_one()
+                stats = await to_combat_stats(session, stored)
+                for stat in ('strength', 'agility', 'endurance', 'concentration'):
+                    expected = getattr(stored, stat) + (3 if stat == offer.stat else 0)
+                    assert getattr(stats, stat) == expected
+                assert getattr(stored, offer.stat) == 5
+                expected_hp = 60 if offer.stat == 'endurance' else 45
+                assert stored.hp == expected_hp
+                assert await max_hp_for(session, stored) == expected_hp
+    run_test(scenario)
+
+
+def test_food_buff_expiry_and_death_clear_buff_but_keep_cooldown(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1000
+            stored.satiety = 0
+            stored.hp = 5
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'bear_liver')
+        assert result.status == EatStatus.OK
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.hp, fresh.endurance) == (60, 5)
+
+        # Бафф закончился по времени: Выносливость и максимум HP снова базовые.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.food_buff_until = utc_now() - timedelta(seconds=1)
+            await session.commit()
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert active_food_buff(fresh) is None
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stats = await to_combat_stats(session, stored)
+            assert stats.endurance == stored.endurance == 5
+            assert await max_hp_for(session, stored) == 45
+        result = await economy.eat_food(TEST_VK_ID, 'quail_pot')
+        assert result.status == EatStatus.COOLDOWN
+
+        # Освобождаем КД, едим особое блюдо и умираем: бафф исчезает, КД остаётся.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.food_cooldown_until = None
+            stored.food_buff_stat = None
+            stored.food_buff_until = None
+            await session.commit()
+        result = await economy.eat_food(TEST_VK_ID, 'bull_heart')
+        assert result.status == EatStatus.OK
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            cooldown_before_death = stored.food_cooldown_until
+            assert cooldown_before_death is not None
+            apply_death_penalty(stored)
+            await session.commit()
+            assert stored.food_buff_stat is None
+            assert stored.food_buff_until is None
+            assert stored.food_cooldown_until == cooldown_before_death
+        view = await economy.get_tavern_view(TEST_VK_ID)
+        assert view.active_buff is None
+        assert view.cooldown_seconds > 5300
+        result = await economy.eat_food(TEST_VK_ID, 'fried_tofu')
+        assert result.status == EatStatus.COOLDOWN
     run_test(scenario)
