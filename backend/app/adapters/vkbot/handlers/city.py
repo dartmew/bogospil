@@ -174,7 +174,10 @@ async def merchant_shop_handler(message: Message) -> None:
 
 
 async def _is_shop_buy_command(message: Message) -> bool:
-    return bool(message.text and message.text.startswith('Купить '))
+    if not message.text or not message.text.startswith('Купить '):
+        return False
+    # Команды Павильона тоже начинаются с «Купить », но это не товары Лавки.
+    return not message.text.startswith((PAVILION_GOLD_PREFIX, PAVILION_CORE_PREFIX, CULTIVATION_BUY_PREFIX))
 
 
 @bot.on.message(func=_is_shop_buy_command)
@@ -305,6 +308,12 @@ PAVILION_GOLD_PREFIX = 'Купить за золото: '
 PAVILION_CORE_PREFIX = 'Купить за ядра: '
 CULTIVATION_CATEGORY_TITLE = 'Техники культивации'
 CULTIVATION_BUY_PREFIX = 'Купить технику: '
+BOOK_BUTTON_PREFIX = 'Книга техники: '
+
+
+def _book_button_name(name: str) -> str:
+    '''Короткое имя книги для кнопки VK (лимит подписи — 40 символов).'''
+    return name.removeprefix(BOOK_BUTTON_PREFIX)
 
 
 def _pavilion_home_text(view: pavilion.PavilionView) -> str:
@@ -368,7 +377,7 @@ async def pavilion_category_handler(message: Message) -> None:
     view = await pavilion.get_pavilion_view(message.from_id, category_key)
     await message.answer(
         _pavilion_category_text(view, category_key),
-        keyboard=pavilion_category_keyboard([offer.name for offer in view.offers]),
+        keyboard=pavilion_category_keyboard([_book_button_name(offer.name) for offer in view.offers]),
     )
 
 
@@ -466,7 +475,10 @@ async def _buy_pavilion_technique(message: Message, currency: str, prefix: str) 
         return
     name = message.text[len(prefix):]
     all_view = await pavilion.get_pavilion_view(message.from_id)
-    offer = next((offer for offer in all_view.offers if offer.name == name), None)
+    offer = next((
+        offer for offer in all_view.offers
+        if offer.name == name or _book_button_name(offer.name) == name
+    ), None)
     if offer is None:
         await message.answer('Такой техники в Павильоне уже нет.', keyboard=pavilion_home_keyboard([
             category.title for category in pavilion.TECHNIQUE_CATEGORIES.values()
@@ -490,13 +502,13 @@ async def _buy_pavilion_technique(message: Message, currency: str, prefix: str) 
     elif result.status == PavilionStatus.NOT_ENOUGH_CORES:
         text = f'Не хватает Ядер зверя: нужно {result.price} 🧿.'
     elif result.status == PavilionStatus.INVENTORY_FULL:
-        text = 'Рюкзак полон — книге негде лечь.'
+        text = 'Пространственное кольцо заполнено — книге негде лечь.'
     else:
         text = 'Эта техника больше не продаётся.'
     view = await pavilion.get_pavilion_view(message.from_id, offer.category)
     await message.answer(
         text + '\n\n' + _pavilion_category_text(view, offer.category),
-        keyboard=pavilion_category_keyboard([offer.name for offer in view.offers]),
+        keyboard=pavilion_category_keyboard([_book_button_name(offer.name) for offer in view.offers]),
     )
 
 
