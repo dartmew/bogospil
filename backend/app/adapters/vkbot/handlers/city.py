@@ -8,6 +8,7 @@ from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
 from app.adapters.vkbot.helpers import chapel_menu
 from app.adapters.vkbot.keyboards import (
+    PAVILION_BOOK_BUY_PREFIX, PAVILION_CULTIVATION_BUY_PREFIX,
     alchemy_keyboard, chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
     pavilion_category_keyboard, pavilion_cultivation_keyboard, pavilion_home_keyboard,
     sect_quarter_back_keyboard, sect_quarter_keyboard,
@@ -177,7 +178,7 @@ async def _is_shop_buy_command(message: Message) -> bool:
     if not message.text or not message.text.startswith('Купить '):
         return False
     # Команды Павильона тоже начинаются с «Купить », но это не товары Лавки.
-    return not message.text.startswith((PAVILION_GOLD_PREFIX, PAVILION_CORE_PREFIX, CULTIVATION_BUY_PREFIX))
+    return not message.text.startswith((PAVILION_BOOK_BUY_PREFIX, PAVILION_CULTIVATION_BUY_PREFIX))
 
 
 @bot.on.message(func=_is_shop_buy_command)
@@ -304,10 +305,7 @@ async def forge_preview_handler(message: Message) -> None:
 PAVILION_CATEGORY_BY_TITLE = {
     category.title: key for key, category in pavilion.TECHNIQUE_CATEGORIES.items()
 }
-PAVILION_GOLD_PREFIX = 'Купить за золото: '
-PAVILION_CORE_PREFIX = 'Купить за ядра: '
 CULTIVATION_CATEGORY_TITLE = 'Техники культивации'
-CULTIVATION_BUY_PREFIX = 'Купить технику: '
 BOOK_BUTTON_PREFIX = 'Книга техники: '
 
 
@@ -339,11 +337,15 @@ def _pavilion_category_text(view: pavilion.PavilionView, category_key: str) -> s
     ]
     for offer in view.offers:
         lines.append(
-            f'📕 {offer.name} — {offer.gold_price} 🪙 или {offer.core_price} 🧿 '
-            f'(в рюкзаке: {offer.owned})'
+            f'📕 {offer.name} — {offer.gold_price} 🪙 + {offer.core_price} 🧿 '
+            f'(в кольце: {offer.owned})'
         )
         lines.append(f'   {offer.description}')
-    lines += ['', 'Книга попадёт в Пространственное кольцо; вставить её в слот можно в VK Mini App.']
+    lines += [
+        '',
+        'Для покупки нужны золото и Ядра зверя одновременно.',
+        'Книга попадёт в Пространственное кольцо; вставить её в слот можно в VK Mini App.',
+    ]
     return '\n'.join(lines)
 
 
@@ -392,7 +394,8 @@ def _cultivation_category_text(view: pavilion.CultivationView) -> str:
     lines = [
         '📜 Техники культивации.',
         'Редкие пути, меняющие рост характеристик ценой других возможностей.',
-        f'🪙 Золото: {view.gold}   ⭐ Репутация: {view.reputation}',
+        f'🪙 Золото: {view.gold}   🧿 Ядра зверя: {view.cores}',
+        f'⭐ Репутация: {view.reputation}',
         f'🔒 Для покупки и ношения нужна 10-я ступень. Твоя ступень: {view.level}.',
         '',
     ]
@@ -400,13 +403,13 @@ def _cultivation_category_text(view: pavilion.CultivationView) -> str:
         if offer.locked:
             price = f'🔒 нужна {offer.required_level}-я ступень'
         else:
-            price = f'{offer.gold_price} 🪙 + {offer.reputation_price} ⭐'
+            price = f'{offer.gold_price} 🪙 + {offer.core_price} 🧿 + {offer.reputation_price} ⭐'
         owned = f' (в кольце: {offer.owned})' if offer.owned else ''
         lines.append(f'🌀 {offer.name} — {price}{owned}')
         lines.append(f'   {offer.description}')
     lines += [
         '',
-        'Цена списывает золото и репутацию одновременно.',
+        'Цена списывает золото, Ядра зверя и репутацию одновременно.',
         'Купленная техника попадёт в Пространственное кольцо — надень её в слот «Культивация» в VK Mini App.',
     ]
     return '\n'.join(lines)
@@ -424,14 +427,14 @@ async def cultivation_category_handler(message: Message) -> None:
 
 
 def _is_cultivation_buy_command(message: Message) -> bool:
-    return bool(message.text and message.text.startswith(CULTIVATION_BUY_PREFIX))
+    return bool(message.text and message.text.startswith(PAVILION_CULTIVATION_BUY_PREFIX))
 
 
 @bot.on.message(func=_is_cultivation_buy_command)
 async def pavilion_buy_cultivation_handler(message: Message) -> None:
     if await blocked(message):
         return
-    name = message.text[len(CULTIVATION_BUY_PREFIX):]
+    name = message.text[len(PAVILION_CULTIVATION_BUY_PREFIX):]
     view = await pavilion.get_cultivation_view(message.from_id)
     offer = next((offer for offer in view.offers if offer.name == name), None)
     if offer is None:
@@ -441,14 +444,16 @@ async def pavilion_buy_cultivation_handler(message: Message) -> None:
     if result.status == PavilionStatus.OK:
         text = (
             f'📜 Техника «{result.item_name}» твоя.\n'
-            f'Списано: {result.gold_price} 🪙 и {result.reputation_price} ⭐.\n'
-            f'Осталось: 🪙 {result.player.gold} · ⭐ {result.player.reputation}.\n\n'
+            f'Списано: {result.gold_price} 🪙, {result.core_price} 🧿 и {result.reputation_price} ⭐.\n'
+            f'Осталось: 🪙 {result.player.gold} · 🧿 {result.remaining_cores} · ⭐ {result.player.reputation}.\n\n'
             'Открой «Персонаж» в VK Mini App и перетащи технику в слот «Культивация».'
         )
     elif result.status == PavilionStatus.LEVEL_TOO_LOW:
         text = f'Эта техника доступна с {result.required_level}-й ступени.'
     elif result.status == PavilionStatus.NOT_ENOUGH_GOLD:
         text = f'Не хватает золота: нужно {result.gold_price} 🪙.'
+    elif result.status == PavilionStatus.NOT_ENOUGH_CORES:
+        text = f'Не хватает Ядер зверя: нужно {result.core_price} 🧿.'
     elif result.status == PavilionStatus.NOT_ENOUGH_REPUTATION:
         text = f'Не хватает репутации: нужно {result.reputation_price} ⭐.'
     elif result.status == PavilionStatus.INVENTORY_FULL:
@@ -462,45 +467,36 @@ async def pavilion_buy_cultivation_handler(message: Message) -> None:
     )
 
 
-async def _is_pavilion_gold_command(message: Message) -> bool:
-    return bool(message.text and message.text.startswith(PAVILION_GOLD_PREFIX))
+def _is_pavilion_book_command(message: Message) -> bool:
+    return bool(message.text and message.text.startswith(PAVILION_BOOK_BUY_PREFIX))
 
 
-async def _is_pavilion_core_command(message: Message) -> bool:
-    return bool(message.text and message.text.startswith(PAVILION_CORE_PREFIX))
-
-
-async def _buy_pavilion_technique(message: Message, currency: str, prefix: str) -> None:
+async def _buy_pavilion_technique(message: Message) -> None:
     if await blocked(message):
         return
-    name = message.text[len(prefix):]
+    name = message.text[len(PAVILION_BOOK_BUY_PREFIX):]
     all_view = await pavilion.get_pavilion_view(message.from_id)
     offer = next((
         offer for offer in all_view.offers
         if offer.name == name or _book_button_name(offer.name) == name
     ), None)
     if offer is None:
-        await message.answer('Такой техники в Павильоне уже нет.', keyboard=pavilion_home_keyboard([
-            category.title for category in pavilion.TECHNIQUE_CATEGORIES.values()
-        ]))
+        titles = [category.title for category in pavilion.TECHNIQUE_CATEGORIES.values()]
+        titles.append(CULTIVATION_CATEGORY_TITLE)
+        await message.answer('Такой техники в Павильоне уже нет.', keyboard=pavilion_home_keyboard(titles))
         return
-    result = await pavilion.buy_technique(message.from_id, offer.item_id, currency)
+    result = await pavilion.buy_technique(message.from_id, offer.item_id)
     if result.status == PavilionStatus.OK:
-        if currency == 'gold':
-            text = (
-                f'📕 Куплена книга «{result.item_name}» за {result.price} 🪙.\n'
-                f'🪙 Осталось золота: {result.player.gold}.'
-            )
-        else:
-            text = (
-                f'📕 Куплена книга «{result.item_name}» за {result.price} 🧿.\n'
-                f'🧿 Осталось Ядер зверя: {result.remaining_cores}.'
-            )
+        text = (
+            f'📕 Куплена книга «{result.item_name}».\n'
+            f'Списано: {result.gold_price} 🪙 и {result.core_price} 🧿.\n'
+            f'Осталось: 🪙 {result.player.gold} · 🧿 {result.remaining_cores}.'
+        )
         text += '\n\nОткрой «Персонаж» в VK Mini App, чтобы вставить технику в слот.'
     elif result.status == PavilionStatus.NOT_ENOUGH_GOLD:
-        text = f'Не хватает золота: нужно {result.price} 🪙.'
+        text = f'Не хватает золота: нужно {result.gold_price} 🪙 (и {result.core_price} 🧿).'
     elif result.status == PavilionStatus.NOT_ENOUGH_CORES:
-        text = f'Не хватает Ядер зверя: нужно {result.price} 🧿.'
+        text = f'Не хватает Ядер зверя: нужно {result.core_price} 🧿 (и {result.gold_price} 🪙).'
     elif result.status == PavilionStatus.INVENTORY_FULL:
         text = 'Пространственное кольцо заполнено — книге негде лечь.'
     else:
@@ -512,14 +508,9 @@ async def _buy_pavilion_technique(message: Message, currency: str, prefix: str) 
     )
 
 
-@bot.on.message(func=_is_pavilion_gold_command)
-async def pavilion_buy_gold_handler(message: Message) -> None:
-    await _buy_pavilion_technique(message, 'gold', PAVILION_GOLD_PREFIX)
-
-
-@bot.on.message(func=_is_pavilion_core_command)
-async def pavilion_buy_core_handler(message: Message) -> None:
-    await _buy_pavilion_technique(message, 'cores', PAVILION_CORE_PREFIX)
+@bot.on.message(func=_is_pavilion_book_command)
+async def pavilion_buy_book_handler(message: Message) -> None:
+    await _buy_pavilion_technique(message)
 
 
 @bot.on.message(text=['Зал Секты', 'Гильдия'])

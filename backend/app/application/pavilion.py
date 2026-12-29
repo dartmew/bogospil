@@ -42,28 +42,22 @@ TECHNIQUE_CATEGORIES = {
     ),
 }
 
-TECHNIQUE_PRICES = {
-    'power_strike': (120, 15),
-    'crosswind': (150, 20),
-    'toughness': (120, 20),
-    'purse_guard': (120, 15),
-    'bully': (120, 15),
-    'quiet_rest': (150, 20),
-    'fireball': (220, 30),
-    'living_fire': (180, 25),
-    'smoke_trail': (180, 25),
-    'quick_stab': (180, 25),
-    'weak_spot': (180, 25),
-    'shadow_reply': (180, 25),
-    'earth_weight': (220, 30),
-    'retaliation': (180, 25),
-    'stone_stamina': (180, 25),
+# (золото, Ядра зверя) — обе цены обязательны.
+TECHNIQUE_CATEGORY_PRICES: dict[str, tuple[int, int]] = {
+    'general': (5000, 100),
+    'mage': (10000, 200),
+    'rogue': (10000, 200),
+    'tank': (10000, 200),
 }
 
 TECHNIQUE_CATEGORY = {
     key: category_key
     for category_key, category in TECHNIQUE_CATEGORIES.items()
     for key in category.keys
+}
+TECHNIQUE_PRICES = {
+    key: TECHNIQUE_CATEGORY_PRICES[category_key]
+    for key, category_key in TECHNIQUE_CATEGORY.items()
 }
 
 
@@ -88,8 +82,8 @@ class PavilionBuyResult(NamedTuple):
     status: PavilionStatus
     player: Player
     item_name: str = ''
-    currency: str = ''
-    price: int = 0
+    gold_price: int = 0
+    core_price: int = 0
     remaining_cores: int = 0
 
 
@@ -99,6 +93,7 @@ class CultivationOffer(NamedTuple):
     name: str
     description: str
     gold_price: int
+    core_price: int
     reputation_price: int
     required_level: int
     owned: int
@@ -108,6 +103,7 @@ class CultivationOffer(NamedTuple):
 class CultivationView(NamedTuple):
     offers: list[CultivationOffer]
     gold: int
+    cores: int
     reputation: int
     level: int
 
@@ -117,8 +113,10 @@ class CultivationBuyResult(NamedTuple):
     player: Player
     item_name: str = ''
     gold_price: int = 0
+    core_price: int = 0
     reputation_price: int = 0
     required_level: int = 0
+    remaining_cores: int = 0
 
 
 async def _core_stock(session, player_id: int) -> tuple[Item | None, InventoryItem | None]:
@@ -172,10 +170,8 @@ async def get_pavilion_view(vk_id: int, category: str | None = None) -> Pavilion
         return PavilionView(offers=offers, gold=player.gold, cores=core_inv.quantity if core_inv else 0)
 
 
-async def buy_technique(vk_id: int, item_id: int, currency: str) -> PavilionBuyResult:
-    '''Купить книгу техники за золото или обменять на Ядра зверя.'''
-    if currency not in ('gold', 'cores'):
-        raise ValueError(f'Неизвестная валюта Павильона: {currency}')
+async def buy_technique(vk_id: int, item_id: int) -> PavilionBuyResult:
+    '''Купить книгу техники: списать золото и Ядра зверя одновременно.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
@@ -185,41 +181,38 @@ async def buy_technique(vk_id: int, item_id: int, currency: str) -> PavilionBuyR
         if skill_key not in TECHNIQUE_PRICES:
             return PavilionBuyResult(PavilionStatus.NOT_FOUND, player)
         gold_price, core_price = TECHNIQUE_PRICES[skill_key]
-        if currency == 'gold' and player.gold < gold_price:
-            return PavilionBuyResult(PavilionStatus.NOT_ENOUGH_GOLD, player, item.name, currency, gold_price)
+        if player.gold < gold_price:
+            return PavilionBuyResult(
+                PavilionStatus.NOT_ENOUGH_GOLD, player, item.name, gold_price, core_price,
+            )
 
-        core = core_inv = None
-        if currency == 'cores':
-            core, core_inv = await _core_stock(session, player.id)
-            if core_inv is None or core_inv.quantity < core_price:
-                return PavilionBuyResult(
-                    PavilionStatus.NOT_ENOUGH_CORES, player, item.name, currency, core_price,
-                    core_inv.quantity if core_inv else 0,
-                )
+        core, core_inv = await _core_stock(session, player.id)
+        remaining_cores = core_inv.quantity if core_inv else 0
+        if core_inv is None or core_inv.quantity < core_price:
+            return PavilionBuyResult(
+                PavilionStatus.NOT_ENOUGH_CORES, player, item.name, gold_price, core_price, remaining_cores,
+            )
 
         if not await add_item_to_inventory(session, player.id, item):
-            return PavilionBuyResult(PavilionStatus.INVENTORY_FULL, player, item.name, currency, gold_price if currency == 'gold' else core_price)
+            return PavilionBuyResult(
+                PavilionStatus.INVENTORY_FULL, player, item.name, gold_price, core_price, remaining_cores,
+            )
 
-        if currency == 'gold':
-            player.gold -= gold_price
-            price = gold_price
-        else:
-            assert core is not None
-            await remove_item_from_inventory(session, player.id, core.id, core_price)
-            price = core_price
+        player.gold -= gold_price
+        assert core is not None
+        await remove_item_from_inventory(session, player.id, core.id, core_price)
         await session.commit()
-        remaining_cores = 0
-        if currency == 'cores':
-            _, core_inv = await _core_stock(session, player.id)
-            remaining_cores = core_inv.quantity if core_inv else 0
+        remaining_cores -= core_price
         await publish_event('buy_technique', vk_id, {
-            'technique': skill_key, 'currency': currency, 'price': price,
+            'technique': skill_key, 'gold_price': gold_price, 'core_price': core_price,
         })
-        return PavilionBuyResult(PavilionStatus.OK, player, item.name, currency, price, remaining_cores)
+        return PavilionBuyResult(
+            PavilionStatus.OK, player, item.name, gold_price, core_price, remaining_cores,
+        )
 
 
 async def get_cultivation_view(vk_id: int) -> CultivationView:
-    '''Отдельная витрина техник культивации: двойная цена и порог ступени.'''
+    '''Отдельная витрина техник культивации: золото, Ядра и репутация.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         items = (await session.execute(
@@ -233,8 +226,9 @@ async def get_cultivation_view(vk_id: int) -> CultivationView:
             )
         )).all()
         owned = {item_id: quantity for item_id, quantity in owned_rows}
+        _, core_inv = await _core_stock(session, player.id)
         offers = []
-        for key, (gold_price, reputation_price) in CULTIVATION_PRICES.items():
+        for key, (gold_price, core_price, reputation_price) in CULTIVATION_PRICES.items():
             item = by_key.get(key)
             if item is None:
                 continue
@@ -244,48 +238,65 @@ async def get_cultivation_view(vk_id: int) -> CultivationView:
                 name=item.name,
                 description=item.description or '',
                 gold_price=gold_price,
+                core_price=core_price,
                 reputation_price=reputation_price,
                 required_level=CULTIVATION_LEVEL_REQUIRED,
                 owned=owned.get(item.id, 0),
                 locked=player.max_floor < CULTIVATION_LEVEL_REQUIRED,
             ))
-        return CultivationView(offers, player.gold, player.reputation, player.max_floor)
+        return CultivationView(
+            offers, player.gold, core_inv.quantity if core_inv else 0,
+            player.reputation, player.max_floor,
+        )
 
 
 async def buy_cultivation_technique(vk_id: int, item_id: int) -> CultivationBuyResult:
-    '''Купить технику культивации: нужны 10-я ступень, золото и репутация.'''
+    '''Купить технику культивации: нужны 10-я ступень, золото, Ядра и репутация.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()
         if item is None or item.key not in CULTIVATION_PRICES:
             return CultivationBuyResult(PavilionStatus.NOT_FOUND, player)
-        gold_price, reputation_price = CULTIVATION_PRICES[item.key]
+        gold_price, core_price, reputation_price = CULTIVATION_PRICES[item.key]
         if player.max_floor < CULTIVATION_LEVEL_REQUIRED:
             return CultivationBuyResult(
                 PavilionStatus.LEVEL_TOO_LOW, player, item.name,
-                gold_price, reputation_price, CULTIVATION_LEVEL_REQUIRED,
+                gold_price, core_price, reputation_price, CULTIVATION_LEVEL_REQUIRED,
             )
         if player.gold < gold_price:
             return CultivationBuyResult(
                 PavilionStatus.NOT_ENOUGH_GOLD, player, item.name,
-                gold_price, reputation_price,
+                gold_price, core_price, reputation_price,
+            )
+        core, core_inv = await _core_stock(session, player.id)
+        remaining_cores = core_inv.quantity if core_inv else 0
+        if core_inv is None or core_inv.quantity < core_price:
+            return CultivationBuyResult(
+                PavilionStatus.NOT_ENOUGH_CORES, player, item.name,
+                gold_price, core_price, reputation_price, remaining_cores=remaining_cores,
             )
         if player.reputation < reputation_price:
             return CultivationBuyResult(
                 PavilionStatus.NOT_ENOUGH_REPUTATION, player, item.name,
-                gold_price, reputation_price,
+                gold_price, core_price, reputation_price,
             )
         if not await add_item_to_inventory(session, player.id, item):
             return CultivationBuyResult(
                 PavilionStatus.INVENTORY_FULL, player, item.name,
-                gold_price, reputation_price,
+                gold_price, core_price, reputation_price,
+                remaining_cores=remaining_cores,
             )
         player.gold -= gold_price
         player.reputation -= reputation_price
+        assert core is not None
+        await remove_item_from_inventory(session, player.id, core.id, core_price)
         await session.commit()
+        remaining_cores -= core_price
         await publish_event('buy_cultivation_technique', vk_id, {
-            'technique': item.key, 'gold_price': gold_price, 'reputation_price': reputation_price,
+            'technique': item.key, 'gold_price': gold_price, 'core_price': core_price,
+            'reputation_price': reputation_price,
         })
         return CultivationBuyResult(
-            PavilionStatus.OK, player, item.name, gold_price, reputation_price,
+            PavilionStatus.OK, player, item.name, gold_price, core_price,
+            reputation_price, remaining_cores=remaining_cores,
         )

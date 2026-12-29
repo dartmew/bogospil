@@ -242,6 +242,11 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
         assert len(view.offers) == 15
         assert {offer.category for offer in view.offers} == set(pavilion.TECHNIQUE_CATEGORIES)
         assert len([o for o in view.offers if o.category == 'general']) == 6
+        assert all((offer.gold_price, offer.core_price) == (5000, 100)
+                   for offer in view.offers if offer.category == 'general')
+        for category in ('mage', 'rogue', 'tank'):
+            offers = (await pavilion.get_pavilion_view(TEST_VK_ID, category)).offers
+            assert all((offer.gold_price, offer.core_price) == (10000, 200) for offer in offers)
         mage = await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')
         assert {offer.key for offer in mage.offers} == {'fireball', 'living_fire', 'smoke_trail'}
         assert all(offer.gold_price > 0 and offer.core_price > 0 for offer in view.offers)
@@ -249,53 +254,65 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
     run_test(scenario)
 
 
-def test_pavilion_buy_technique_for_gold(db_ready):
+def test_pavilion_buy_technique_requires_gold_and_cores_at_once(db_ready):
     async def scenario():
         player = await get_or_create_player(TEST_VK_ID)
         async with async_session() as session:
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 250
+            stored.gold = 4999
             await session.commit()
-        offers = (await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')).offers
-        offer = next(offer for offer in offers if offer.key == 'fireball')
+        offers = (await pavilion.get_pavilion_view(TEST_VK_ID, 'general')).offers
+        offer = next(offer for offer in offers if offer.key == 'crosswind')
+        assert (offer.gold_price, offer.core_price) == (5000, 100)
 
-        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'gold')
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.NOT_ENOUGH_GOLD
+        assert (result.gold_price, result.core_price) == (5000, 100)
+        assert (await get_or_create_player(TEST_VK_ID)).gold == 4999
+        assert 'book_crosswind' not in await _inventory(player.id)
 
-        assert result.status == PavilionStatus.OK
-        assert result.price == 220
-        assert result.player.gold == 30
-        assert (await _inventory(player.id))['book_fireball'] == 1
+        # Золота достаточно, но без 100 Ядер покупка всё равно не проходит.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 5000
+            await session.commit()
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.NOT_ENOUGH_CORES
+        assert result.remaining_cores == 0
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 5000
+        assert await get_beast_core_count(TEST_VK_ID) == 0
+        assert 'book_crosswind' not in await _inventory(player.id)
 
-        again = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'gold')
-        assert again.status == PavilionStatus.NOT_ENOUGH_GOLD
-        assert again.player.gold == 30
-        assert (await _inventory(player.id))['book_fireball'] == 1
-    run_test(scenario)
-
-
-def test_pavilion_buy_technique_for_beast_cores(db_ready):
-    async def scenario():
-        player = await get_or_create_player(TEST_VK_ID)
+        # Ровно 100 Ядер и 5000 золота — успешная покупка со списанием обоих.
         async with async_session() as session:
             core = await _item_by_key(session, 'beast_core')
-            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=30))
+            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=100))
             await session.commit()
-        offers = (await pavilion.get_pavilion_view(TEST_VK_ID, 'rogue')).offers
-        offer = next(offer for offer in offers if offer.key == 'quick_stab')
-
-        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'cores')
-
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id)
         assert result.status == PavilionStatus.OK
-        assert result.price == 25
-        assert result.remaining_cores == 5
-        assert await get_beast_core_count(TEST_VK_ID) == 5
-        assert (await _inventory(player.id))['book_quick_stab'] == 1
+        assert (result.gold_price, result.core_price) == (5000, 100)
+        assert result.player.gold == 0
+        assert result.remaining_cores == 0
+        assert await get_beast_core_count(TEST_VK_ID) == 0
+        assert (await _inventory(player.id))['book_crosswind'] == 1
 
-        again = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, 'cores')
+        # Без Ядер повторная покупка не проходит и не списывает оставшееся золото.
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 5000
+            await session.commit()
+        again = await pavilion.buy_technique(TEST_VK_ID, offer.item_id)
         assert again.status == PavilionStatus.NOT_ENOUGH_CORES
-        assert await get_beast_core_count(TEST_VK_ID) == 5
+        assert again.player.gold == 5000
+        assert await get_beast_core_count(TEST_VK_ID) == 0
+        assert (await _inventory(player.id))['book_crosswind'] == 1
     run_test(scenario)
 
 
@@ -306,7 +323,7 @@ def test_pavilion_full_backpack_does_not_charge(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 500
+            stored.gold = 20000
             existing = (await session.execute(
                 select(InventoryItem.item_id).where(InventoryItem.player_id == player.id)
             )).scalars().all()
@@ -317,16 +334,15 @@ def test_pavilion_full_backpack_does_not_charge(db_ready):
             others = [item for item in candidates if item.key not in ('beast_core', 'book_fireball')]
             for item in others[:INVENTORY_CAPACITY - len(existing) - 1]:
                 session.add(InventoryItem(player_id=player.id, item_id=item.id, quantity=1))
-            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=100))
+            session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=300))
             await session.commit()
         offers = (await pavilion.get_pavilion_view(TEST_VK_ID)).offers
         offer = next(offer for offer in offers if offer.key == 'fireball')
 
-        for currency in ('gold', 'cores'):
-            result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id, currency)
-            assert result.status == PavilionStatus.INVENTORY_FULL
-        assert (await get_or_create_player(TEST_VK_ID)).gold == 500
-        assert await get_beast_core_count(TEST_VK_ID) == 100
+        result = await pavilion.buy_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.INVENTORY_FULL
+        assert (await get_or_create_player(TEST_VK_ID)).gold == 20000
+        assert await get_beast_core_count(TEST_VK_ID) == 300
         assert 'book_fireball' not in await _inventory(player.id)
     run_test(scenario)
 
@@ -883,15 +899,25 @@ def test_rest_ambush_never_generates_guardian(db_ready, redis_ready):
     run_test(scenario)
 
 
-def test_cultivation_view_and_purchase_need_level_gold_and_reputation(db_ready):
+def test_cultivation_purchase_requires_level_gold_cores_and_reputation(db_ready):
     async def scenario():
         player = await get_or_create_player(TEST_VK_ID)
         view = await pavilion.get_cultivation_view(TEST_VK_ID)
         assert len(view.offers) == 5
         assert {offer.key for offer in view.offers} == set(CULTIVATION_PRICES)
         assert all(offer.locked for offer in view.offers)
-        offer = next(offer for offer in view.offers if offer.key == 'cult_heavenly_blade')
-        assert (offer.gold_price, offer.reputation_price) == (3000, 500)
+        by_key = {offer.key: offer for offer in view.offers}
+        for key, expected in {
+            'cult_heavenly_blade': (15000, 1000, 5000),
+            'cult_wind_shadow': (15000, 1000, 5000),
+            'cult_immovable_rock': (15000, 1000, 5000),
+            'cult_heart_flame': (18000, 1200, 6000),
+            'cult_qi_circulation': (20000, 1500, 7000),
+        }.items():
+            offer = by_key[key]
+            assert (offer.gold_price, offer.core_price, offer.reputation_price) == expected
+        offer = by_key['cult_heavenly_blade']
+        assert view.cores == 0
 
         async def set_player(**values):
             async with async_session() as session:
@@ -902,29 +928,61 @@ def test_cultivation_view_and_purchase_need_level_gold_and_reputation(db_ready):
                     setattr(stored, name, value)
                 await session.commit()
 
-        await set_player(max_floor=9, gold=100_000, reputation=10_000)
+        async def set_cores(quantity):
+            async with async_session() as session:
+                core = await _item_by_key(session, 'beast_core')
+                row = (await session.execute(
+                    select(InventoryItem).where(
+                        InventoryItem.player_id == player.id,
+                        InventoryItem.item_id == core.id,
+                    )
+                )).scalars().first()
+                if row is None:
+                    session.add(InventoryItem(player_id=player.id, item_id=core.id, quantity=quantity))
+                else:
+                    row.quantity = quantity
+                await session.commit()
+
+        await set_player(max_floor=9, gold=20_000, reputation=6_000)
+        await set_cores(1000)
         result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
         assert result.status == PavilionStatus.LEVEL_TOO_LOW
         assert result.required_level == CULTIVATION_LEVEL_REQUIRED == 10
-        assert await _inventory(player.id) == {'potion_hp': 2, 'sword_t1': 1, 'book_power_strike': 1}
+        assert 'cult_heavenly_blade' not in await _inventory(player.id)
 
-        await set_player(max_floor=10, gold=2999, reputation=10_000)
+        await set_player(max_floor=10, gold=14_999)
         result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
         assert result.status == PavilionStatus.NOT_ENOUGH_GOLD
-        assert (await get_or_create_player(TEST_VK_ID)).gold == 2999
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.reputation) == (14_999, 6_000)
+        assert await get_beast_core_count(TEST_VK_ID) == 1000
 
-        await set_player(gold=3000, reputation=499)
+        await set_player(gold=15_000)
+        await set_cores(999)
+        result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
+        assert result.status == PavilionStatus.NOT_ENOUGH_CORES
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.reputation) == (15_000, 6_000)
+        assert await get_beast_core_count(TEST_VK_ID) == 999
+        assert 'cult_heavenly_blade' not in await _inventory(player.id)
+
+        await set_cores(1000)
+        await set_player(reputation=4_999)
         result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
         assert result.status == PavilionStatus.NOT_ENOUGH_REPUTATION
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.reputation) == (3000, 499)
+        assert (fresh.gold, fresh.reputation) == (15_000, 4_999)
+        assert await get_beast_core_count(TEST_VK_ID) == 1000
         assert 'cult_heavenly_blade' not in await _inventory(player.id)
 
-        await set_player(gold=3000, reputation=500)
+        await set_player(reputation=5000)
         result = await pavilion.buy_cultivation_technique(TEST_VK_ID, offer.item_id)
         assert result.status == PavilionStatus.OK
+        assert (result.gold_price, result.core_price, result.reputation_price) == (15000, 1000, 5000)
+        assert result.remaining_cores == 0
         fresh = await get_or_create_player(TEST_VK_ID)
         assert (fresh.gold, fresh.reputation) == (0, 0)
+        assert await get_beast_core_count(TEST_VK_ID) == 0
         assert (await _inventory(player.id)).get('cult_heavenly_blade') == 1
     run_test(scenario)
 

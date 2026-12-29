@@ -4,6 +4,10 @@ from app.domain.events import ResearchEvent
 from app.infrastructure.models import Player
 
 
+PAVILION_BOOK_BUY_PREFIX = 'Купить книгу: '
+PAVILION_CULTIVATION_BUY_PREFIX = 'Купить технику: '
+
+
 def start_keyboard() -> str:
     return (
         Keyboard(one_time=True, inline=False)
@@ -119,8 +123,7 @@ def pavilion_home_keyboard(category_titles: list[str]) -> str:
 def pavilion_category_keyboard(offer_names: list[str]) -> str:
     kb = Keyboard(one_time=False, inline=False)
     for name in offer_names:
-        kb.add(Text(f'Купить за золото: {name}'), color=KeyboardButtonColor.PRIMARY)
-        kb.add(Text(f'Купить за ядра: {name}'), color=KeyboardButtonColor.PRIMARY)
+        kb.add(Text(f'{PAVILION_BOOK_BUY_PREFIX}{name}'), color=KeyboardButtonColor.PRIMARY)
         kb.row()
     kb.add(Text('Назад в Павильон'))
     kb.add(Text('В Квартал сект'))
@@ -130,7 +133,7 @@ def pavilion_category_keyboard(offer_names: list[str]) -> str:
 def pavilion_cultivation_keyboard(offer_names: list[str]) -> str:
     kb = Keyboard(one_time=False, inline=False)
     for name in offer_names:
-        kb.add(Text(f'Купить технику: {name}'), color=KeyboardButtonColor.PRIMARY)
+        kb.add(Text(f'{PAVILION_CULTIVATION_BUY_PREFIX}{name}'), color=KeyboardButtonColor.PRIMARY)
         kb.row()
     kb.add(Text('Назад в Павильон'))
     kb.add(Text('В Квартал сект'))

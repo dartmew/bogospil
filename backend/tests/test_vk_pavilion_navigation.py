@@ -3,7 +3,9 @@ import json
 from types import SimpleNamespace
 
 from app.adapters.vkbot.handlers import city
-from app.adapters.vkbot.keyboards import pavilion_category_keyboard, pavilion_cultivation_keyboard
+from app.adapters.vkbot.keyboards import (
+    PAVILION_BOOK_BUY_PREFIX, pavilion_category_keyboard, pavilion_cultivation_keyboard,
+)
 from app.application import pavilion
 from app.application.cultivation import CULTIVATION_PRICES
 from app.seed import BOOK_TITLE_PREFIX, ITEMS, SKILLS
@@ -26,8 +28,9 @@ def test_every_pavilion_book_button_fits_vk_keyboard_limits():
         labels = [button['action']['label'] for row in payload['buttons'] for button in row]
         assert all(len(label) <= 40 for label in labels), (category.title, labels)
         assert len(payload['buttons']) <= 10
-        assert f'Купить за золото: {names[0]}' in labels
-        assert f'Купить за ядра: {names[0]}' in labels
+        assert sum(label.startswith(PAVILION_BOOK_BUY_PREFIX) for label in labels) == len(names)
+        assert f'Купить книгу: {names[0]}' in labels
+        assert not any(label.startswith(('Купить за золото:', 'Купить за ядра:')) for label in labels)
         assert all(BOOK_TITLE_PREFIX not in label for label in labels)
 
 
@@ -44,8 +47,7 @@ def test_cultivation_buy_buttons_fit_vk_keyboard_limits():
 
 def test_shop_buy_handler_does_not_capture_pavilion_purchase_commands():
     pavilion_texts = [
-        'Купить за золото: Мощный удар',
-        'Купить за ядра: Закалка тела',
+        'Купить книгу: Мощный удар',
         'Купить технику: Небесный клинок',
     ]
     for text in pavilion_texts:
@@ -58,4 +60,5 @@ def test_all_pavilion_category_titles_are_recognized():
     for title in titles:
         assert asyncio.run(city._is_pavilion_category(SimpleNamespace(text=title))) is True
         assert title in city.PAVILION_CATEGORY_BY_TITLE
+    assert city._is_pavilion_book_command(SimpleNamespace(text='Купить книгу: Мощный удар')) is True
     assert city._is_cultivation_buy_command(SimpleNamespace(text='Купить технику: Небесный клинок')) is True
