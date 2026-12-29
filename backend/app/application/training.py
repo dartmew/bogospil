@@ -1,5 +1,6 @@
 from app.infrastructure.models import Player
 from app.infrastructure.training_repository import TrainingRepository
+from app.application.cultivation import equipped_cultivation_effects, training_growth_multiplier
 
 
 TRAINING_STATS = ('strength', 'agility', 'endurance', 'concentration')
@@ -31,7 +32,9 @@ async def award_training(session, player: Player, vk_id: int, stat: str,
     '''
     if stat not in TRAINING_STATS:
         raise ValueError(f'Unknown training stat: {stat}')
-    gain = units * floor_growth_multiplier(player.current_floor, player.max_floor)
+    cultivation_effects = await equipped_cultivation_effects(session, player.id)
+    growth = training_growth_multiplier(cultivation_effects, stat)
+    gain = units * floor_growth_multiplier(player.current_floor, player.max_floor) * growth
     if gain <= 0:
         return False
     allowed = await TrainingRepository().add_capped(vk_id, gain, TRAINING_BATTLE_CAP)

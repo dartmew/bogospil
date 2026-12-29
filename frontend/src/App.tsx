@@ -18,7 +18,7 @@ export default function App() {
   }, []);
 
   return (
-    <ConfigProvider>
+    <ConfigProvider colorScheme="dark">
       <AdaptivityProvider>
         <AppRoot>
           <SplitLayout>
@@ -36,8 +36,10 @@ export default function App() {
                 <View id="character" activePanel="character-panel">
                   <Panel id="character-panel">
                     <PanelHeader>Персонаж</PanelHeader>
-                    <Character player={player} />
-                    <Inventory onChanged={refreshPlayer} />
+                    <main className="character-page">
+                      <Character player={player} />
+                      <Inventory onChanged={refreshPlayer} playerLevel={player?.max_floor ?? 0} />
+                    </main>
                   </Panel>
                 </View>
               </Epic>

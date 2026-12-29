@@ -106,19 +106,34 @@ export async function fetchSkills(): Promise<{ slots: SkillSlotOut[] }> {
 }
 
 export async function equipItem(slot: string, itemId: number): Promise<void> {
-  await fetch(withLaunch(`/players/equipment/${slot}`), {
+  const res = await fetch(withLaunch(`/players/equipment/${slot}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ item_id: itemId }),
   });
+  if (!res.ok) throw new Error(await apiErrorText(res, 'Не удалось надеть предмет.'));
 }
 
 export async function unequipItem(slot: string): Promise<void> {
-  await fetch(withLaunch(`/players/equipment/${slot}`), {
+  const res = await fetch(withLaunch(`/players/equipment/${slot}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ item_id: null }),
   });
+  if (!res.ok) throw new Error(await apiErrorText(res, 'Не удалось снять предмет.'));
+}
+
+async function apiErrorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json() as { detail?: unknown };
+    if (typeof body.detail === 'string' && body.detail.trim()) {
+      if (body.detail === 'Inventory full') return 'В Пространственном кольце нет свободной ячейки.';
+      return body.detail;
+    }
+  } catch {
+    // Сервер мог вернуть не JSON — покажем понятный запасной текст.
+  }
+  return fallback;
 }
 
 export async function dropItem(itemId: number): Promise<void> {

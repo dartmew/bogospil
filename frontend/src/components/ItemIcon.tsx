@@ -6,12 +6,15 @@ const ITEM_ICON_KEYS = new Set([
   'herb_spirit_grass', 'herb_blood_root', 'herb_moonflower', 'moon_dew',
   'seal_guard', 'seal_silence', 'dagger_t1', 'club_t1', 'greatsword_t1', 'arcane_t1',
   'book_active', 'book_passive', 'book_page_active', 'book_page_passive',
+  'cult_heavenly_blade', 'cult_wind_shadow', 'cult_immovable_rock',
+  'cult_heart_flame', 'cult_qi_circulation',
 ]);
 
 const TYPE_FALLBACK_ICONS: Record<string, string> = {
   weapon: '⚔️', armor_head: '🪖', armor_body: '🥋', armor_legs: '👖',
   armor_feet: '🥾', armor_hands: '🧤', necklace: '📿', ring: '💍',
   consumable: '🧪', artifact: '✨', book: '📕', material: '📦', seal: '🧿',
+  cultivation_technique: '☯️',
 };
 
 function bookIconKey(slotType: string | null | undefined): string | null {

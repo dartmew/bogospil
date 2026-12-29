@@ -121,7 +121,7 @@ def test_inventory_ok(db_ready):
             assert 'potion_hp' in keys
             assert 'sword_t1' in keys
             assert 'book_power_strike' in keys
-            assert len(body['equipment']) == 10  # main_hand, off_hand + 8 прежних слотов
+            assert len(body['equipment']) == 11  # 10 прежних слотов + cultivation_technique
     run_test(scenario)
 
 
@@ -149,6 +149,61 @@ def test_equip_wrong_type_400(db_ready):
             r = await c.post('/players/equipment/main_hand', params={'vk_user_id': TEST_VK_ID},
                              json={'item_id': potion_id})
             assert r.status_code == 400
+    run_test(scenario)
+
+
+def test_cultivation_equip_requires_level_ten_and_swaps(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        first_id = await _grant_item('cult_heavenly_blade')
+        second_id = await _grant_item('cult_wind_shadow')
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.max_floor = 9
+            await session.commit()
+        async with _client() as c:
+            r = await c.post('/players/equipment/cultivation_technique',
+                             params={'vk_user_id': TEST_VK_ID}, json={'item_id': first_id})
+            assert r.status_code == 400
+            assert '10-я ступень' in r.json()['detail']
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.max_floor = 10
+            await session.commit()
+
+        async with _client() as c:
+            def equipped(body):
+                return next(slot['item'] for slot in body['equipment']
+                            if slot['slot'] == 'cultivation_technique')
+
+            r = await c.post('/players/equipment/cultivation_technique',
+                             params={'vk_user_id': TEST_VK_ID}, json={'item_id': first_id})
+            assert r.status_code == 200
+            body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()
+            assert equipped(body)['key'] == 'cult_heavenly_blade'
+            assert 'cult_heavenly_blade' not in {i['item']['key'] for i in body['inventory']}
+
+            r = await c.post('/players/equipment/cultivation_technique',
+                             params={'vk_user_id': TEST_VK_ID}, json={'item_id': second_id})
+            assert r.status_code == 200
+            body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()
+            keys = {i['item']['key'] for i in body['inventory']}
+            assert equipped(body)['key'] == 'cult_wind_shadow'
+            assert 'cult_heavenly_blade' in keys
+            assert 'cult_wind_shadow' not in keys
+
+            r = await c.post('/players/equipment/cultivation_technique',
+                             params={'vk_user_id': TEST_VK_ID}, json={'item_id': None})
+            assert r.status_code == 200
+            body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()
+            assert equipped(body) is None
+            keys = {i['item']['key'] for i in body['inventory']}
+            assert {'cult_heavenly_blade', 'cult_wind_shadow'} <= keys
     run_test(scenario)
 
 

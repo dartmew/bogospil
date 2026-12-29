@@ -406,6 +406,7 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
 
         cooldown = effects.get('cooldown', 0)
         if cooldown > 0:
+            cooldown = max(1, cooldown + int((stats.passives or {}).get('cooldown_delta', 0)))
             cds[str(skill_id)] = cooldown
             await SkillCooldownRepository().save(vk_id, cds)
 
@@ -416,6 +417,8 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             return turn
 
         new_burn_turns = int(effects.get('burn_turns', 0)) if player_hit.hit else 0
+        if new_burn_turns > 0:
+            new_burn_turns = max(1, new_burn_turns + int((stats.passives or {}).get('burn_turns_bonus', 0)))
         if new_burn_turns and monster.hp > 0:
             monster.burn_turns = new_burn_turns
             monster.burn_damage = max(1, round(player_hit.damage * effects.get('burn_percent', 30) / 100))

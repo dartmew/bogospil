@@ -58,9 +58,11 @@ class ShopStatus(StrEnum):
 class PavilionStatus(StrEnum):
     OK = 'ok'
     NOT_ENOUGH_GOLD = 'not_enough_gold'
+    NOT_ENOUGH_REPUTATION = 'not_enough_reputation'
     NOT_ENOUGH_CORES = 'not_enough_cores'
     INVENTORY_FULL = 'inventory_full'
     NOT_FOUND = 'not_found'
+    LEVEL_TOO_LOW = 'level_too_low'
 
 
 class StanceStatus(StrEnum):

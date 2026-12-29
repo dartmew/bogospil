@@ -11,6 +11,7 @@ from app.adapters.rest.schemas import (
     SkillOut, SkillSlotOut,
 )
 from app.application.combat_stats import to_combat_stats
+from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_SLOT
 from app.application.economy import consume_item
 from app.application.equipment import HAND_SLOTS, can_equip_in_slot, validate_hand_layout
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
@@ -28,9 +29,13 @@ SLOT_TO_TYPE = {
     'necklace': 'necklace',
     'ring1': 'ring',
     'ring2': 'ring',
+    'cultivation_technique': 'cultivation_technique',
 }
 
-EQUIPMENT_SLOTS = ['main_hand', 'off_hand', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2']
+EQUIPMENT_SLOTS = [
+    'main_hand', 'off_hand', 'head', 'body', 'legs', 'feet', 'hands', 'necklace', 'ring1', 'ring2',
+    CULTIVATION_SLOT,
+]
 
 
 router = APIRouter(prefix='/players', tags=['players'])
@@ -266,6 +271,8 @@ async def set_equipment(slot: str, body: EquipmentSetIn, vk_id: int = Depends(ge
             fits = item.type == SLOT_TO_TYPE[slot]
         if not fits:
             raise HTTPException(status_code=400, detail='Item type does not match slot')
+        if slot == CULTIVATION_SLOT and player.max_floor < CULTIVATION_LEVEL_REQUIRED:
+            raise HTTPException(status_code=400, detail='Для техники культивации нужна 10-я ступень.')
 
         if slot in HAND_SLOTS:
             proposed_main = item if slot == 'main_hand' else main_item

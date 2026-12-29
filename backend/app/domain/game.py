@@ -62,7 +62,23 @@ def player_attack(stats: PlayerStats, monster: Combatant,
                   rng: random.Random | None = None) -> tuple[AttackResult, int]:
     attacker = player_to_combatant(stats)
     result = roll_attack(attacker, monster, rng)
+    if result.hit:
+        result.damage = max(0, round(result.damage * outgoing_damage_multiplier(stats, physical=True)))
     return result, max(0, monster.hp - result.damage)
+
+
+def outgoing_damage_multiplier(stats: PlayerStats, *, physical: bool = False,
+                               spell: bool = False, skill: bool = False) -> float:
+    '''Множители cultivate-техник: общий, физический/магический и техник.'''
+    p = stats.passives or {}
+    mult = 1 + float(p.get('all_damage_percent', 0)) / 100
+    if physical:
+        mult *= 1 + float(p.get('physical_damage_percent', 0)) / 100
+    if spell:
+        mult *= 1 + float(p.get('spell_damage_percent', 0)) / 100
+    if skill:
+        mult *= 1 + float(p.get('skill_damage_percent', 0)) / 100
+    return max(0.0, mult)
 
 
 def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
@@ -107,7 +123,12 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
         raise ValueError(f'Неизвестный источник силы техники: {power}')
 
     base *= effects.get('power_mult', 1.0) * rng.uniform(0.85, 1.15)
-    crit_chance = combat.crit_chance(attacker.luck) + effects.get('crit_chance_bonus', 0) / 100
+    base *= outgoing_damage_multiplier(stats, skill=True, spell=(power == 'spell'), physical=(power != 'spell'))
+    crit_chance = (
+        combat.crit_chance(attacker.luck)
+        + attacker.crit_chance_bonus
+        + effects.get('crit_chance_bonus', 0) / 100
+    )
     crit = rng.random() < min(0.95, crit_chance)
     if crit:
         base *= attacker.crit_multiplier
@@ -129,6 +150,7 @@ def monster_attack(stats: PlayerStats, monster: Combatant,
         hp_max = combat.max_hp(stats.endurance, stats.trauma_count, stats.hp_bonus_percent)
         if stats.hp * 2 < hp_max:
             damage *= 1 - p.get('low_hp_damage_reduction_percent', 0) / 100
+        damage *= 1 + float(p.get('damage_taken_percent', 0)) / 100
         result = AttackResult(hit=True, damage=round(damage), crit=result.crit)
     return result, max(0, stats.hp - result.damage)
 
@@ -152,12 +174,13 @@ def enemy_phase_passives(stats: PlayerStats, monster: Combatant,
         return 0, 0
     p = stats.passives or {}
     reflected = countered = 0
+    outgoing = outgoing_damage_multiplier(stats, physical=True)
     if enemy_hit.hit and p.get('retaliation_percent'):
-        reflected = round(enemy_hit.damage * p['retaliation_percent'] / 100)
+        reflected = round(enemy_hit.damage * p['retaliation_percent'] / 100 * outgoing)
         monster.hp = max(0, monster.hp - reflected)
     elif not enemy_hit.hit and not enemy_hit.blocked and p.get('dodge_counter_percent'):
         base = combat.agility_power(stats.agility, stats.weapon_damage) * p['dodge_counter_percent'] / 100
-        countered = round(combat.damage_after_mitigation(base, monster.armor, stats.penetration))
+        countered = round(combat.damage_after_mitigation(base, monster.armor, stats.penetration) * outgoing)
         monster.hp = max(0, monster.hp - countered)
     return reflected, countered
 
@@ -165,7 +188,9 @@ def enemy_phase_passives(stats: PlayerStats, monster: Combatant,
 def try_flee(stats: PlayerStats, monster: Combatant, rng: random.Random | None = None) -> bool:
     rng = rng or random.Random()
     player_c = player_to_combatant(stats)
-    return rng.random() < combat.escape_chance(player_c.agility, monster.agility)
+    chance = combat.escape_chance(player_c.agility, monster.agility)
+    chance += float((stats.passives or {}).get('escape_chance_bonus', 0)) / 100
+    return rng.random() < combat.clamp(chance, 0.20, 0.80)
 
 
 def start_guardian_battle(floor: int) -> Combatant:
