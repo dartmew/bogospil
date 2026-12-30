@@ -3,8 +3,11 @@ import random
 from datetime import timedelta
 from types import SimpleNamespace
 
+import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.adapters.moderation.router import GrantItemIn, grant_item
 from app.application import combat, economy, pavilion, progression, shop, stances
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
 from app.application.combat import (
@@ -1629,4 +1632,38 @@ def test_flame_fan_applies_two_ticks_of_twenty_percent_and_has_two_turn_cooldown
         assert turn.burn_damage == 0
         cds = await SkillCooldownRepository().get(TEST_VK_ID)
         assert cds[str(skill_id)] == 2
+    run_test(scenario)
+
+
+def test_moderator_grant_item_quantity_validation():
+    assert GrantItemIn(item_key='potion_hp').quantity == 1
+    assert GrantItemIn(item_key='potion_hp', quantity=9999).quantity == 9999
+    for invalid in (0, -1, 10000):
+        with pytest.raises(ValidationError):
+            GrantItemIn(item_key='potion_hp', quantity=invalid)
+
+
+def test_moderator_grant_item_respects_requested_quantity(db_ready, redis_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        result = await grant_item(TEST_VK_ID, GrantItemIn(item_key='herb_moonflower', quantity=5))
+        assert result == {'status': 'ok', 'item': 'herb_moonflower', 'quantity': 5}
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(InventoryItem, Item)
+                .join(Item, InventoryItem.item_id == Item.id)
+                .where(InventoryItem.player_id == player.id, Item.key == 'herb_moonflower')
+            )).all()
+            assert [(item.key, inv.quantity) for inv, item in rows] == [('herb_moonflower', 5)]
+
+        result = await grant_item(TEST_VK_ID, GrantItemIn(item_key='dagger_t1', quantity=2))
+        assert result == {'status': 'ok', 'item': 'dagger_t1', 'quantity': 2}
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(InventoryItem, Item)
+                .join(Item, InventoryItem.item_id == Item.id)
+                .where(InventoryItem.player_id == player.id, Item.key == 'dagger_t1')
+            )).all()
+            assert len(rows) == 2
+            assert sorted(inv.quantity for inv, _ in rows) == [1, 1]
     run_test(scenario)

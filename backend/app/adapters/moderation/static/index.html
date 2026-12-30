@@ -217,6 +217,7 @@ async function loadPlayerDetail(vkId) {
     '<p><span class="muted">Навыки:</span> ' + sk + '</p>' +
     '<div class="row" style="margin-top:12px">' +
     '<input id="grant-item-key" placeholder="item_key (напр. potion_hp)" style="flex:1;min-width:160px">' +
+    '<input id="grant-item-quantity" type="number" min="1" max="9999" step="1" value="1" aria-label="Количество предметов" title="Количество предметов" style="flex:0 0 90px;min-width:90px">' +
     '<button onclick="grantItem(' + p.vk_id + ')">Выдать предмет</button>' +
     '<input id="grant-gold-amount" type="number" placeholder="золото" style="width:90px">' +
     '<button onclick="grantGold(' + p.vk_id + ')">Выдать золото</button>' +
@@ -277,9 +278,21 @@ async function grantGold(vkId) {
 async function grantItem(vkId) {
   const key = document.getElementById('grant-item-key').value.trim();
   if (!key) return;
-  const r = await post('/players/' + vkId + '/grant-item', { item_key: key, quantity: 1 });
-  alert('Выдан предмет: ' + r.item);
-  loadPlayerDetail(vkId);
+  const quantity = Number(document.getElementById('grant-item-quantity').value);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
+    alert('Количество должно быть целым числом от 1 до 9999.');
+    return;
+  }
+  try {
+    const r = await post('/players/' + vkId + '/grant-item', { item_key: key, quantity });
+    alert('Выдан предмет: ' + r.item + ' ×' + r.quantity);
+    loadPlayerDetail(vkId);
+  } catch (e) {
+    const msg = e.message.includes('Inventory full')
+      ? 'Пространственное кольцо заполнено: столько предметов не помещается.'
+      : 'Не удалось выдать предмет: ' + e.message;
+    alert(msg);
+  }
 }
 
 async function loadAudit() {
