@@ -481,7 +481,7 @@ def test_inventory_api_returns_upgraded_ring_capacity(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 1500
+            stored.gold = 15000
             await session.commit()
         async with _client() as c:
             body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()

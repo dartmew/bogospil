@@ -5,7 +5,7 @@ from app.infrastructure.models import InventoryItem, Item, Player
 
 INVENTORY_CAPACITY = 10
 RING_UPGRADE_CAPACITY_BONUS = 6
-RING_UPGRADE_BASE_PRICE = 500
+RING_UPGRADE_BASE_PRICE = 5000
 
 
 def ring_capacity_from_upgrades(upgrades: int) -> int:
@@ -18,7 +18,7 @@ def ring_capacity(player: Player) -> int:
 
 
 def next_ring_upgrade_price(player: Player) -> int:
-    '''Цена следующего расширения: 500 → 1000 → 2000 → … золота.'''
+    '''Цена следующего расширения: 5000 → 10000 → 20000 → … золота.'''
     upgrades = max(0, getattr(player, 'ring_upgrades', 0))
     return RING_UPGRADE_BASE_PRICE * (2 ** upgrades)
 

@@ -1314,39 +1314,39 @@ def test_ring_upgrade_purchase_increases_capacity_and_doubles_price(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 499
+            stored.gold = 4999
             stored.ring_upgrades = 0
             await session.commit()
 
         result = await economy.buy_ring_upgrade(TEST_VK_ID)
         assert result.status == RingUpgradeStatus.NO_GOLD
-        assert (result.price, result.old_capacity, result.new_capacity) == (500, 10, 10)
+        assert (result.price, result.old_capacity, result.new_capacity) == (5000, 10, 10)
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (499, 0, 10)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (4999, 0, 10)
 
         async with async_session() as session:
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 1500
+            stored.gold = 15000
             await session.commit()
 
         result = await economy.buy_ring_upgrade(TEST_VK_ID)
         assert result.status == RingUpgradeStatus.OK
-        assert (result.price, result.old_capacity, result.new_capacity) == (500, 10, 16)
-        assert result.player.gold == 1000
+        assert (result.price, result.old_capacity, result.new_capacity) == (5000, 10, 16)
+        assert result.player.gold == 10000
         fresh = await get_or_create_player(TEST_VK_ID)
         assert (fresh.ring_upgrades, ring_capacity(fresh)) == (1, 16)
 
         result = await economy.buy_ring_upgrade(TEST_VK_ID)
         assert result.status == RingUpgradeStatus.OK
-        assert (result.price, result.old_capacity, result.new_capacity) == (1000, 16, 22)
+        assert (result.price, result.old_capacity, result.new_capacity) == (10000, 16, 22)
         fresh = await get_or_create_player(TEST_VK_ID)
         assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
 
         result = await economy.buy_ring_upgrade(TEST_VK_ID)
         assert result.status == RingUpgradeStatus.NO_GOLD
-        assert (result.price, result.old_capacity, result.new_capacity) == (2000, 22, 22)
+        assert (result.price, result.old_capacity, result.new_capacity) == (20000, 22, 22)
         fresh = await get_or_create_player(TEST_VK_ID)
         assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
     run_test(scenario)

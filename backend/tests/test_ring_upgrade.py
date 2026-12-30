@@ -20,7 +20,7 @@ def test_ring_capacity_starts_at_ten_and_adds_six_per_upgrade():
 
 def test_ring_upgrade_price_doubles_each_time():
     prices = [next_ring_upgrade_price(SimpleNamespace(ring_upgrades=n)) for n in range(6)]
-    assert prices == [500, 1000, 2000, 4000, 8000, 16000]
+    assert prices == [5000, 10000, 20000, 40000, 80000, 160000]
 
 
 def test_guild_menu_shows_ring_capacity_price_and_upgrade_button():
@@ -34,7 +34,7 @@ def test_guild_menu_shows_ring_capacity_price_and_upgrade_button():
     )
     text = city._guild_text(player)
     assert 'Пространственное кольцо: 16 ячеек' in text
-    assert 'Расширение до 22 ячеек — 1000 🪙' in text
+    assert 'Расширение до 22 ячеек — 10000 🪙' in text
     payload = json.loads(guild_keyboard())
     labels = [button['action']['label'] for row in payload['buttons'] for button in row]
     assert 'Расширить кольцо' in labels
