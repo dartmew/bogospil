@@ -13,11 +13,14 @@ from app.application.combat_stats import get_player_passive_bonuses, max_hp_for,
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_PRICES
 from app.application.food import FOOD_BY_KEY, active_food_buff, utc_now
 from app.application.inventory import (
-    INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
+    INVENTORY_CAPACITY, add_item_to_inventory, inventory_cells_used,
+    remove_item_from_inventory, ring_capacity,
 )
 from app.application.players import apply_death_penalty, get_or_create_player
 from app.application.training import TRAINING_BATTLE_CAP, award_training
-from app.application.statuses import EatStatus, PavilionStatus, PotionStatus, RestStatus, ShopStatus
+from app.application.statuses import (
+    EatStatus, PavilionStatus, PotionStatus, RestStatus, RingUpgradeStatus, ShopStatus,
+)
 from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.handlers import movement as movement_handlers
@@ -1301,4 +1304,94 @@ def test_food_buff_expiry_and_death_clear_buff_but_keep_cooldown(db_ready):
         assert view.cooldown_seconds > 5300
         result = await economy.eat_food(TEST_VK_ID, 'fried_tofu')
         assert result.status == EatStatus.COOLDOWN
+    run_test(scenario)
+
+
+def test_ring_upgrade_purchase_increases_capacity_and_doubles_price(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 499
+            stored.ring_upgrades = 0
+            await session.commit()
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.NO_GOLD
+        assert (result.price, result.old_capacity, result.new_capacity) == (500, 10, 10)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (499, 0, 10)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1500
+            await session.commit()
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.OK
+        assert (result.price, result.old_capacity, result.new_capacity) == (500, 10, 16)
+        assert result.player.gold == 1000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.ring_upgrades, ring_capacity(fresh)) == (1, 16)
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.OK
+        assert (result.price, result.old_capacity, result.new_capacity) == (1000, 16, 22)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.NO_GOLD
+        assert (result.price, result.old_capacity, result.new_capacity) == (2000, 22, 22)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
+    run_test(scenario)
+
+
+def test_ring_upgrades_raise_actual_item_capacity(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.ring_upgrades = 1
+            await session.commit()
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            assert ring_capacity(stored) == 16
+            existing = (await session.execute(
+                select(InventoryItem.item_id).where(InventoryItem.player_id == player.id)
+            )).scalars().all()
+            candidates = (await session.execute(
+                select(Item).where(
+                    Item.id.not_in(existing),
+                    Item.stackable.is_(False),
+                ).order_by(Item.id)
+            )).scalars().all()
+            while await inventory_cells_used(session, player.id) < 16:
+                item = candidates.pop(0)
+                assert await add_item_to_inventory(session, player.id, item) is True
+            assert await inventory_cells_used(session, player.id) == 16
+            blocker = candidates.pop(0)
+            assert await add_item_to_inventory(session, player.id, blocker) is False
+            await session.commit()
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.ring_upgrades = 2
+            await session.commit()
+        async with async_session() as session:
+            assert await add_item_to_inventory(session, player.id, blocker) is True
+            assert await inventory_cells_used(session, player.id) == 17
+            await session.commit()
     run_test(scenario)

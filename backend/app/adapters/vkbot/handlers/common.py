@@ -38,7 +38,7 @@ async def send_turn_result(message: Message, turn, log: str) -> None:
         else:
             text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{status}'
         if turn.loot_lost:
-            text += '\n⚠️ Рюкзак полон — добыча потеряна.'
+            text += '\n⚠️ Пространственное кольцо заполнено — добыча потеряна.'
         await message.answer(text, keyboard=floor_keyboard(turn.player))
     elif turn.defeat:
         lost_line = f'Ты потерял {turn.lost_stat}.\n' if turn.lost_stat else ''

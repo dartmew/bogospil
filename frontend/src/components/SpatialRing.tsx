@@ -50,6 +50,7 @@ export function SpatialRing({
   onItemActivate,
 }: SpatialRingProps) {
   const emptyCount = Math.max(0, capacity - inventory.length);
+  const columns = capacity > 10 && capacity % 4 === 0 ? 4 : 5;
   const className = [
     'ring-panel',
     draggedItemId !== null ? 'is-drag-source' : '',
@@ -68,7 +69,11 @@ export function SpatialRing({
         </div>
       </header>
 
-      <div className="ring-grid" aria-label="Содержимое пространственного кольца">
+      <div
+        className="ring-grid"
+        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+        aria-label="Содержимое пространственного кольца"
+      >
         {inventory.map((entry) => {
           const item = entry.item;
           const isDragging = draggedItemId === item.id;

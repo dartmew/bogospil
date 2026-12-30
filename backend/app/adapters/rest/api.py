@@ -15,7 +15,7 @@ from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_
 from app.application.economy import consume_item
 from app.application.food import active_food_buff, food_cooldown_remaining
 from app.application.equipment import HAND_SLOTS, can_equip_in_slot, validate_hand_layout
-from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
+from app.application.inventory import add_item_to_inventory, remove_item_from_inventory, ring_capacity
 from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
 
@@ -144,7 +144,7 @@ async def get_inventory(vk_id: int = Depends(get_vk_user)):
             EquipmentOut(slot=slot.slot, item=ItemOut.model_validate(item) if item else None)
             for slot, item in eq_rows
         ]
-        return {'inventory': inventory, 'equipment': equipment}
+        return {'inventory': inventory, 'equipment': equipment, 'capacity': ring_capacity(player)}
 
 
 @router.get('/skills')

@@ -4,6 +4,23 @@ from app.infrastructure.models import InventoryItem, Item, Player
 
 
 INVENTORY_CAPACITY = 10
+RING_UPGRADE_CAPACITY_BONUS = 6
+RING_UPGRADE_BASE_PRICE = 500
+
+
+def ring_capacity_from_upgrades(upgrades: int) -> int:
+    return INVENTORY_CAPACITY + RING_UPGRADE_CAPACITY_BONUS * max(0, upgrades or 0)
+
+
+def ring_capacity(player: Player) -> int:
+    '''Текущая вместимость Пространственного кольца игрока.'''
+    return ring_capacity_from_upgrades(getattr(player, 'ring_upgrades', 0))
+
+
+def next_ring_upgrade_price(player: Player) -> int:
+    '''Цена следующего расширения: 500 → 1000 → 2000 → … золота.'''
+    upgrades = max(0, getattr(player, 'ring_upgrades', 0))
+    return RING_UPGRADE_BASE_PRICE * (2 ** upgrades)
 
 
 def can_add_item(stackable: bool, already_has: bool, cells_used: int,
@@ -20,7 +37,8 @@ async def inventory_cells_used(session, player_id: int) -> int:
     )).scalar_one()
 
 
-async def add_item_to_inventory(session, player_id: int, item: Item) -> bool:
+async def add_item_to_inventory(session, player_id: int, item: Item,
+                                capacity: int | None = None) -> bool:
     '''Добавить предмет с учётом стакаемости и лимита. True — добавил, False — полон.'''
     if item.stackable:
         inv = (await session.execute(
@@ -32,8 +50,13 @@ async def add_item_to_inventory(session, player_id: int, item: Item) -> bool:
         if inv is not None:
             inv.quantity += 1
             return True
+    if capacity is None:
+        upgrades = (await session.execute(
+            select(Player.ring_upgrades).where(Player.id == player_id)
+        )).scalar_one_or_none() or 0
+        capacity = ring_capacity_from_upgrades(upgrades)
     cells = await inventory_cells_used(session, player_id)
-    if not can_add_item(item.stackable, False, cells):
+    if not can_add_item(item.stackable, False, cells, capacity):
         return False
     session.add(InventoryItem(player_id=player_id, item_id=item.id, quantity=1))
     return True

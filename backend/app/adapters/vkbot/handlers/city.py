@@ -2,7 +2,12 @@ from vkbottle.bot import Message
 
 from app.application import alchemy, economy, pavilion, players, progression, shop
 from app.application.food import FOOD_BY_KEY, FOOD_BY_NAME, FOOD_OFFERS, STAT_LABELS, format_duration
-from app.application.statuses import BuyStatus, EatStatus, PavilionStatus, ShopStatus, SmeltStatus, TraumaStatus
+from app.application.statuses import (
+    BuyStatus, EatStatus, PavilionStatus, RingUpgradeStatus, ShopStatus, SmeltStatus, TraumaStatus,
+)
+from app.application.inventory import (
+    RING_UPGRADE_CAPACITY_BONUS, next_ring_upgrade_price, ring_capacity,
+)
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
@@ -197,7 +202,7 @@ async def shop_buy_handler(message: Message) -> None:
     elif result.status == ShopStatus.NOT_ENOUGH_GOLD:
         text = f'Не хватает золота: нужно {result.price} 🪙.'
     elif result.status == ShopStatus.INVENTORY_FULL:
-        text = 'Рюкзак полон — товар не поместился.'
+        text = 'Пространственное кольцо заполнено — товар не поместился.'
     else:
         text = 'Товар не найден.'
     await message.answer(text, keyboard=shop_keyboard([o.name for o in offers]))
@@ -285,7 +290,7 @@ async def smelt_beast_cores_handler(message: Message) -> None:
     elif result.status == SmeltStatus.NOT_ENOUGH_CORES:
         text = f'🔥 В горне мало жара: нужно {alchemy.SMELT_CORE_COST} Ядер зверя. У тебя — {result.remaining_cores}.'
     elif result.status == SmeltStatus.INVENTORY_FULL:
-        text = '🔥 Рюкзак полон. Освободи место для Небесного ядра.'
+        text = '🔥 Пространственное кольцо заполнено. Освободи место для Небесного ядра.'
     else:
         text = '🔥 Печь молчит: рецепт недоступен.'
     await message.answer(text, keyboard=alchemy_keyboard(result.remaining_cores >= alchemy.SMELT_CORE_COST))
@@ -513,18 +518,27 @@ async def pavilion_buy_book_handler(message: Message) -> None:
     await _buy_pavilion_technique(message)
 
 
+def _guild_text(player) -> str:
+    capacity = ring_capacity(player)
+    return (
+        f'Ты в Зале Секты Небесной Лестницы. Зелья улучшения характеристик:\n'
+        f'⭐ Репутация: {player.reputation} · 🪙 Золото: {player.gold}\n\n'
+        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n\n'
+        f'🌀 Пространственное кольцо: {capacity} ячеек.\n'
+        f'Расширение до {capacity + RING_UPGRADE_CAPACITY_BONUS} ячеек — '
+        f'{next_ring_upgrade_price(player)} 🪙.'
+    )
+
+
 @bot.on.message(text=['Зал Секты', 'Гильдия'])
 async def guild_handler(message: Message) -> None:
     if await blocked(message):
         return
     player = await players.get_or_create_player(message.from_id)
     await message.answer(
-        f'Ты в Зале Секты Небесной Лестницы. Зелья улучшения характеристик:\n'
-        f'⭐ У тебя: {player.reputation}\n\n'
-        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐',
-        keyboard=guild_keyboard(), attachment=location_attachment('guild'),
+        _guild_text(player), keyboard=guild_keyboard(), attachment=location_attachment('guild'),
     )
 
 
@@ -539,6 +553,23 @@ async def buy_stat_handler(message: Message) -> None:
     else:
         text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
     await message.answer(text, keyboard=guild_keyboard())
+
+
+@bot.on.message(text='Расширить кольцо')
+async def buy_ring_upgrade_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    result = await economy.buy_ring_upgrade(message.from_id)
+    if result.status == RingUpgradeStatus.OK:
+        text = (
+            f'🌀 Пространственное кольцо расширено: {result.old_capacity} → {result.new_capacity} ячеек.\n'
+            f'🪙 Списано: {result.price}.\n🪙 Осталось: {result.player.gold}.'
+        )
+    else:
+        text = f'Не хватает золота: расширение стоит {result.price} 🪙.'
+    await message.answer(
+        text + '\n\n' + _guild_text(result.player), keyboard=guild_keyboard(),
+    )
 
 
 @bot.on.message(text=['Алтарь Предков', 'Часовня'])

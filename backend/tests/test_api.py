@@ -125,6 +125,7 @@ def test_inventory_ok(db_ready):
             assert 'sword_t1' in keys
             assert 'book_power_strike' in keys
             assert len(body['equipment']) == 11  # 10 прежних слотов + cultivation_technique
+            assert body['capacity'] == 10
     run_test(scenario)
 
 
@@ -470,4 +471,25 @@ def test_player_api_exposes_food_buff_remaining_and_effective_stats(db_ready):
             assert body['food_buff'] is None
             assert (body['hp'], body['max_hp']) == (45, 45)
             assert body['food_cooldown_remaining_seconds'] > 5300
+    run_test(scenario)
+
+
+def test_inventory_api_returns_upgraded_ring_capacity(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 1500
+            await session.commit()
+        async with _client() as c:
+            body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()
+            assert body['capacity'] == 10
+            first = await economy.buy_ring_upgrade(TEST_VK_ID)
+            second = await economy.buy_ring_upgrade(TEST_VK_ID)
+            assert first.status.value == 'ok'
+            assert second.status.value == 'ok'
+            body = (await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})).json()
+            assert body['capacity'] == 22
     run_test(scenario)

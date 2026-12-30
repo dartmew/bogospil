@@ -267,6 +267,7 @@ def guild_keyboard() -> str:
         .add(Text('Зелье ловкости'), color=KeyboardButtonColor.PRIMARY)
         .add(Text('Зелье выносливости'), color=KeyboardButtonColor.PRIMARY)
         .row()
+        .add(Text('Расширить кольцо'), color=KeyboardButtonColor.PRIMARY)
         .add(Text('В Квартал сект'))
         .get_json()
     )

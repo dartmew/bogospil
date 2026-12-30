@@ -1,0 +1,41 @@
+import json
+from types import SimpleNamespace
+
+from app.adapters.vkbot.handlers import city
+from app.adapters.vkbot.keyboards import guild_keyboard
+from app.application.inventory import (
+    INVENTORY_CAPACITY, RING_UPGRADE_CAPACITY_BONUS, next_ring_upgrade_price,
+    ring_capacity, ring_capacity_from_upgrades,
+)
+
+
+def test_ring_capacity_starts_at_ten_and_adds_six_per_upgrade():
+    assert INVENTORY_CAPACITY == 10
+    assert RING_UPGRADE_CAPACITY_BONUS == 6
+    assert ring_capacity_from_upgrades(0) == 10
+    assert ring_capacity_from_upgrades(1) == 16
+    assert ring_capacity_from_upgrades(2) == 22
+    assert ring_capacity(SimpleNamespace(ring_upgrades=3)) == 28
+
+
+def test_ring_upgrade_price_doubles_each_time():
+    prices = [next_ring_upgrade_price(SimpleNamespace(ring_upgrades=n)) for n in range(6)]
+    assert prices == [500, 1000, 2000, 4000, 8000, 16000]
+
+
+def test_guild_menu_shows_ring_capacity_price_and_upgrade_button():
+    player = SimpleNamespace(
+        ring_upgrades=1,
+        reputation=300,
+        gold=1234,
+        strength_purchases=0,
+        agility_purchases=0,
+        endurance_purchases=0,
+    )
+    text = city._guild_text(player)
+    assert 'Пространственное кольцо: 16 ячеек' in text
+    assert 'Расширение до 22 ячеек — 1000 🪙' in text
+    payload = json.loads(guild_keyboard())
+    labels = [button['action']['label'] for row in payload['buttons'] for button in row]
+    assert 'Расширить кольцо' in labels
+    assert 'В Квартал сект' in labels

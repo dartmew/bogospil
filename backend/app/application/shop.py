@@ -80,7 +80,7 @@ async def get_sell_offers(vk_id: int) -> list[SellOffer]:
 
 
 async def buy_item(vk_id: int, item_id: int) -> TradeResult:
-    '''Купить товар из Лавки торговца. При нехватке золота или полном рюкзаке золото не списывается.'''
+    '''Купить товар из Лавки торговца. При нехватке золота или заполненном кольце золото не списывается.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()

@@ -26,6 +26,11 @@ class BuyStatus(StrEnum):
     NO_REPUTATION = 'no_reputation'
 
 
+class RingUpgradeStatus(StrEnum):
+    OK = 'ok'
+    NO_GOLD = 'no_gold'
+
+
 class TraumaStatus(StrEnum):
     FREE = 'free'
     PAID = 'paid'

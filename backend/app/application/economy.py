@@ -7,8 +7,12 @@ from app.application.food import (
     active_food_buff, food_cooldown_remaining, utc_now,
 )
 from app.application.players import _get_or_create_player
-from app.application.statuses import BuyStatus, EatStatus, PotionStatus, TraumaStatus
-from app.application.inventory import remove_item_from_inventory
+from app.application.statuses import (
+    BuyStatus, EatStatus, PotionStatus, RingUpgradeStatus, TraumaStatus,
+)
+from app.application.inventory import (
+    next_ring_upgrade_price, remove_item_from_inventory, ring_capacity,
+)
 from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
@@ -51,6 +55,14 @@ class FoodResult(NamedTuple):
     healed: int = 0
     buff: ActiveFoodBuff | None = None
     cooldown_seconds: int = 0
+
+
+class RingUpgradeResult(NamedTuple):
+    status: RingUpgradeStatus
+    player: Player
+    price: int
+    old_capacity: int
+    new_capacity: int
 
 
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
@@ -104,6 +116,28 @@ async def eat_food(vk_id: int, meal_key: str = 'simple_meal') -> FoodResult:
             'status': 'ok', 'food': offer.key, 'healed': healed,
         })
         return FoodResult(EatStatus.OK, player, offer, healed, buff, cooldown)
+
+
+async def buy_ring_upgrade(vk_id: int) -> RingUpgradeResult:
+    '''Расширить Пространственное кольцо на +6 ячеек за удваивающуюся цену.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        price = next_ring_upgrade_price(player)
+        old_capacity = ring_capacity(player)
+        if player.gold < price:
+            return RingUpgradeResult(
+                RingUpgradeStatus.NO_GOLD, player, price, old_capacity, old_capacity,
+            )
+        player.gold -= price
+        player.ring_upgrades += 1
+        new_capacity = ring_capacity(player)
+        await session.commit()
+        await publish_event('ring_upgrade', vk_id, {
+            'level': player.ring_upgrades, 'capacity': new_capacity, 'price': price,
+        })
+        return RingUpgradeResult(
+            RingUpgradeStatus.OK, player, price, old_capacity, new_capacity,
+        )
 
 
 async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
