@@ -222,3 +222,9 @@ def test_roll_loot_unknown_archetype():
 
 def test_should_spawn_guardian_below_pity():
     assert game.should_spawn_guardian(14, True, FakeRng(0.5)) is False
+
+
+def test_beast_core_reward_scales_every_ten_floors():
+    assert [game.beast_core_reward(floor) for floor in (1, 9, 10, 19, 20, 29, 30)] == [
+        1, 1, 2, 2, 3, 3, 4,
+    ]

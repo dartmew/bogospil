@@ -62,15 +62,23 @@ async def add_item_to_inventory(session, player_id: int, item: Item,
     return True
 
 
-async def _grant_loot(session, player: Player, item_key: str | None) -> tuple[str, bool]:
-    '''Выдать лут. Возвращает (название предмета, потерян ли из-за переполнения).'''
-    if item_key is None:
+async def _grant_loot(session, player: Player, item_key: str | None,
+                      quantity: int = 1) -> tuple[str, bool]:
+    '''Выдать лут. Возвращает (название, потерян ли из-за переполнения).'''
+    if item_key is None or quantity <= 0:
         return '', False
     item = (await session.execute(select(Item).where(Item.key == item_key))).scalar_one_or_none()
     if item is None:
         return '', False
-    added = await add_item_to_inventory(session, player.id, item)
-    return (item.name, False) if added else ('', True)
+    added = 0
+    for _ in range(quantity):
+        if not await add_item_to_inventory(session, player.id, item):
+            break
+        added += 1
+    if added == 0:
+        return '', True
+    name = item.name if added == 1 else f'{item.name} ×{added}'
+    return name, added < quantity
 
 
 async def remove_item_from_inventory(session, player_id: int, item_id: int, quantity: int = 1) -> bool:

@@ -30,13 +30,17 @@ async def send_turn_result(message: Message, turn, log: str) -> None:
     '''Отправить исход хода: победа / поражение / продолжение боя.'''
     if turn.victory:
         status = await player_status(turn.player)
+        loot_line = f'\n🎁 Добыча: {turn.loot_name}.' if turn.loot_name else ''
         if turn.monster.is_guardian:
             text = (
                 f'{log}\n⚔️ {turn.monster.name} повержен! Путь на этаж {turn.player.max_floor} открыт!\n'
-                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{status}'
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.{loot_line}\n\n{status}'
             )
         else:
-            text = f'{log}\n⚔️ {turn.monster.name} повержен! +{turn.trophies} 💀, +{turn.reputation} ⭐.\n\n{status}'
+            text = (
+                f'{log}\n⚔️ {turn.monster.name} повержен! '
+                f'+{turn.trophies} 💀, +{turn.reputation} ⭐.{loot_line}\n\n{status}'
+            )
         if turn.loot_lost:
             text += '\n⚠️ Пространственное кольцо заполнено — добыча потеряна.'
         await message.answer(text, keyboard=floor_keyboard(turn.player))

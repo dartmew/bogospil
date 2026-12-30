@@ -1569,7 +1569,8 @@ def test_ash_burst_detonates_burning_but_not_on_a_miss(db_ready, redis_ready, mo
             )).scalar_one()
             stored.concentration = 100
             skill = (await session.execute(select(Skill).where(Skill.key == 'ash_burst'))).scalar_one()
-            assert skill.effects['burn_bonus_percent'] == 50
+            assert skill.effects['power_mult'] == 2.0
+            assert skill.effects['burn_bonus_percent'] == 40
             assert skill.effects['consume_burn'] is True
             session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
             await session.commit()
@@ -1613,7 +1614,8 @@ def test_flame_fan_applies_two_ticks_of_twenty_percent_and_has_two_turn_cooldown
             )).scalar_one()
             stored.concentration = 100
             skill = (await session.execute(select(Skill).where(Skill.key == 'flame_fan'))).scalar_one()
-            assert skill.effects['burn_percent'] == 20
+            assert skill.effects['power_mult'] == 1.0
+            assert skill.effects['burn_percent'] == 18
             assert skill.effects['burn_turns'] == 2
             session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
             await session.commit()
@@ -1628,7 +1630,7 @@ def test_flame_fan_applies_two_ticks_of_twenty_percent_and_has_two_turn_cooldown
         assert turn.player_hit.hit is True
         after_cast = await BattleRepository().get(TEST_VK_ID)
         assert after_cast.burn_turns == 2
-        assert after_cast.burn_damage == max(1, round(turn.player_hit.damage * 20 / 100))
+        assert after_cast.burn_damage == max(1, round(turn.player_hit.damage * 18 / 100))
         assert turn.burn_damage == 0
         cds = await SkillCooldownRepository().get(TEST_VK_ID)
         assert cds[str(skill_id)] == 2
@@ -1666,4 +1668,40 @@ def test_moderator_grant_item_respects_requested_quantity(db_ready, redis_ready)
             )).all()
             assert len(rows) == 2
             assert sorted(inv.quantity for inv, _ in rows) == [1, 1]
+    run_test(scenario)
+
+
+def test_victory_grants_scaled_beast_cores_and_reports_loot(
+    db_ready, redis_ready, monkeypatch,
+):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        monkeypatch.setattr(game_domain, 'roll_loot', lambda *args, **kwargs: None)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            monster = Combatant(
+                name='Тренировочная цель', hp=0, max_hp=1, damage=0,
+                accuracy=0, agility=0, armor=0, archetype_key='brute',
+            )
+            turn = None
+            for floor, expected_gain in ((1, 1), (9, 1), (10, 2), (19, 2), (20, 3)):
+                stored.current_floor = floor
+                before = await get_beast_core_count(TEST_VK_ID)
+                turn = await _victory(
+                    session, TEST_VK_ID, stored, monster, AttackResult(True, 1, False),
+                )
+                after = await get_beast_core_count(TEST_VK_ID)
+                assert after - before == expected_gain
+                assert game_domain.beast_core_reward(stored.current_floor) == expected_gain
+                if expected_gain == 1:
+                    assert turn.loot_name == 'Ядро зверя'
+                else:
+                    assert turn.loot_name == f'Ядро зверя ×{expected_gain}'
+
+        from app.adapters.vkbot.handlers.common import send_turn_result
+        message = FakeVkMessage()
+        await send_turn_result(message, turn, '⚔️ Победа')
+        assert '🎁 Добыча: Ядро зверя ×3.' in message.answers[0][0]
     run_test(scenario)

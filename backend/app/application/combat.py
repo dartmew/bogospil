@@ -218,6 +218,12 @@ async def _victory(session, vk_id: int, player: Player, monster: Combatant,
     player.reputation += rep
     loot_names: list[str] = []
     loot_lost = False
+    core_name, core_lost = await _grant_loot(
+        session, player, 'beast_core', quantity=game.beast_core_reward(player.current_floor),
+    )
+    if core_name:
+        loot_names.append(core_name)
+    loot_lost = loot_lost or core_lost
     if monster.is_guardian:
         # Особый дроп Хранителя — Небесное ядро, всегда в дополнение к обычной награде.
         core_name, core_lost = await _grant_loot(session, player, game.GUARDIAN_BONUS_LOOT)

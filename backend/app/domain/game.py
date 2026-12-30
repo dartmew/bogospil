@@ -219,6 +219,14 @@ def action_delay(satiety: int) -> int:
     return 90
 
 
+BEAST_CORE_FLOOR_STEP = 10
+
+
+def beast_core_reward(floor: int) -> int:
+    '''Гарантированные Ядра зверя за победу: 1 плюс ещё 1 за каждые 10 этажей.'''
+    return 1 + max(0, floor) // BEAST_CORE_FLOOR_STEP
+
+
 LOOT_TABLES = {
     'brute':   [('sword_t1', 30), ('sword_t2', 15), ('body_t1', 30), ('body_t2', 15), ('potion_hp', 10),
                 ('beast_core', 10), ('herb_blood_root', 8), ('moon_dew', 4),
