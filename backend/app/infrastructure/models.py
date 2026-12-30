@@ -22,6 +22,7 @@ class Player(Base):
     strength_purchases: Mapped[int] = mapped_column(Integer, default=0)
     agility_purchases: Mapped[int] = mapped_column(Integer, default=0)
     endurance_purchases: Mapped[int] = mapped_column(Integer, default=0)
+    concentration_purchases: Mapped[int] = mapped_column(Integer, default=0)
     luck: Mapped[int] = mapped_column(Integer, default=5)
     accuracy: Mapped[int] = mapped_column(Integer, default=5)
     concentration: Mapped[int] = mapped_column(Integer, default=5)

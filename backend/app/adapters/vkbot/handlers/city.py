@@ -30,9 +30,13 @@ STAT_FIELDS = {
     'Зелье силы': 'strength',
     'Зелье ловкости': 'agility',
     'Зелье выносливости': 'endurance',
+    'Зелье концентрации': 'concentration',
 }
 
-STAT_NAMES = {'strength': 'Сила', 'agility': 'Ловкость', 'endurance': 'Выносливость'}
+STAT_NAMES = {
+    'strength': 'Сила', 'agility': 'Ловкость', 'endurance': 'Выносливость',
+    'concentration': 'Концентрация',
+}
 
 CITY_TEXT = 'Ты на площади Города Под Шпилем — последнего оплота Восходящих.'
 TRADE_ROW_TEXT = (
@@ -536,7 +540,8 @@ def _guild_text(view: economy.GuildView) -> str:
         f'⭐ Репутация: {player.reputation} · 🪙 Золото: {player.gold}\n\n'
         f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
         f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n\n'
+        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье концентрации — {(player.concentration_purchases + 1) * 50} ⭐\n\n'
         f'🌀 Пространственное кольцо: {capacity} ячеек.\n'
         f'Расширение до {capacity + RING_UPGRADE_CAPACITY_BONUS} ячеек — '
         f'{next_ring_upgrade_price(player)} 🪙.\n\n'
@@ -556,7 +561,7 @@ async def guild_handler(message: Message) -> None:
     )
 
 
-@bot.on.message(text=['Зелье силы', 'Зелье ловкости', 'Зелье выносливости'])
+@bot.on.message(text=['Зелье силы', 'Зелье ловкости', 'Зелье выносливости', 'Зелье концентрации'])
 async def buy_stat_handler(message: Message) -> None:
     if await blocked(message):
         return

@@ -85,6 +85,7 @@ class SkillSlotPurchaseResult(NamedTuple):
 
 
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
+REPUTATION_STAT_FIELDS = ('strength', 'agility', 'endurance', 'concentration')
 
 
 async def get_tavern_view(vk_id: int) -> TavernView:
@@ -219,6 +220,8 @@ async def buy_passive_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
 async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
     '''Покупка +1 к первичной стате за репутацию. Цена растёт навсегда (счётчик покупок).
     Возвращает (статус, player): BuyStatus.OK | NO_REPUTATION.'''
+    if stat_field not in REPUTATION_STAT_FIELDS:
+        raise ValueError(f'Неизвестный стат для покупки за репутацию: {stat_field}')
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         purchases = getattr(player, stat_field + '_purchases')

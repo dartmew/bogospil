@@ -20,8 +20,8 @@ from app.application.inventory import (
 from app.application.players import apply_death_penalty, get_or_create_player
 from app.application.training import TRAINING_BATTLE_CAP, award_training
 from app.application.statuses import (
-    EatStatus, PavilionStatus, PotionStatus, RestStatus, RingUpgradeStatus, ShopStatus,
-    SkillSlotStatus,
+    BuyStatus, EatStatus, PavilionStatus, PotionStatus, RestStatus, RingUpgradeStatus,
+    ShopStatus, SkillSlotStatus,
 )
 from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
@@ -1511,4 +1511,44 @@ def test_passive_skill_slots_cost_25k_and_double_without_limit(db_ready):
             assert (await economy.get_guild_view(TEST_VK_ID)).active_slots == 1
             assert (await economy.get_guild_view(TEST_VK_ID)).passive_slots == 5
             assert (await economy.get_guild_view(TEST_VK_ID)).next_passive_slot_price == 200_000
+    run_test(scenario)
+
+
+def test_concentration_potion_is_bought_for_reputation_with_scaling_price(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 50
+            stored.concentration = 5
+            stored.concentration_purchases = 0
+            await session.commit()
+
+        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert status == BuyStatus.OK
+        assert (player.concentration, player.concentration_purchases, player.reputation) == (6, 1, 0)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 99
+            await session.commit()
+        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert status == BuyStatus.NO_REPUTATION
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation) == (6, 1, 99)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 150
+            await session.commit()
+        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert status == BuyStatus.OK
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation) == (7, 2, 50)
     run_test(scenario)

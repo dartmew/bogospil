@@ -32,6 +32,7 @@ def test_guild_menu_shows_ring_capacity_price_and_upgrade_button():
         strength_purchases=0,
         agility_purchases=0,
         endurance_purchases=0,
+        concentration_purchases=0,
     )
     text = city._guild_text(GuildView(player, active_slots=1, passive_slots=2, next_passive_slot_price=25000))
     assert 'Пространственное кольцо: 16 ячеек' in text
@@ -40,9 +41,11 @@ def test_guild_menu_shows_ring_capacity_price_and_upgrade_button():
     assert 'Второй слот активного навыка — 25000 🪙' in text
     assert 'Пассивные слоты: 2' in text
     assert 'Следующий слот — 25000 🪙' in text
+    assert 'Зелье концентрации — 50 ⭐' in text
     payload = json.loads(guild_keyboard())
     labels = [button['action']['label'] for row in payload['buttons'] for button in row]
     assert 'Расширить кольцо' in labels
     assert 'Открыть второй слот' in labels
     assert 'Добавить пассивный слот' in labels
+    assert 'Зелье концентрации' in labels
     assert 'В Квартал сект' in labels
