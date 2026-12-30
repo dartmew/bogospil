@@ -277,6 +277,7 @@ python -m locust -f locustfile.py --headless -u 50 -r 5 -t 30s --host http://loc
 | [`docs/game_design/08-Пространственное-кольцо.md`](docs/game_design/08-Пространственное-кольцо.md) | вместимость и расширение Пространственного кольца |
 | [`docs/game_design/09-Слоты-навыков.md`](docs/game_design/09-Слоты-навыков.md) | лимиты и покупка слотов техник |
 | [`docs/game_design/10-Баланс-плейтест.md`](docs/game_design/10-Баланс-плейтест.md) | расчётный аудит экономики и боя |
+| [`docs/Деплой-VK-Mini-App.md`](docs/Деплой-VK-Mini-App.md) | домен, HTTPS, Caddy-прокси и запуск Mini App в VK |
 
 ---
 

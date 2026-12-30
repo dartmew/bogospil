@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AdaptivityProvider, AppRoot, ConfigProvider, Epic, Panel, PanelHeader, SplitCol, SplitLayout, Tabbar, TabbarItem, View } from '@vkontakte/vkui';
 import Character from './pages/Character';
 import Inventory from './pages/Inventory';
-import { fetchPlayer } from './api';
+import { fetchPlayer, initVkBridge } from './api';
 import type { Player } from './api';
 
 export default function App() {
@@ -14,6 +14,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    void initVkBridge();
     void refreshPlayer();
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refreshPlayer();
