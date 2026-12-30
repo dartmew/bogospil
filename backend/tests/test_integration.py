@@ -1520,7 +1520,7 @@ def test_passive_skill_slots_cost_25k_and_double_without_limit(db_ready):
     run_test(scenario)
 
 
-def test_concentration_potion_is_bought_for_reputation_with_scaling_price(db_ready):
+def test_concentration_potion_costs_reputation_and_gold_with_scaling_prices(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
         async with async_session() as session:
@@ -1528,24 +1528,40 @@ def test_concentration_potion_is_bought_for_reputation_with_scaling_price(db_rea
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
             stored.reputation = 50
+            stored.gold = 499
             stored.concentration = 5
             stored.concentration_purchases = 0
             await session.commit()
 
-        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
-        assert status == BuyStatus.OK
-        assert (player.concentration, player.concentration_purchases, player.reputation) == (6, 1, 0)
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.NO_GOLD
+        assert (result.reputation_price, result.gold_price) == (50, 500)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (5, 0, 50, 499)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 500
+            await session.commit()
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.OK
+        player = result.player
+        assert (player.concentration, player.concentration_purchases, player.reputation, player.gold) == (6, 1, 0, 0)
 
         async with async_session() as session:
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
             stored.reputation = 99
+            stored.gold = 1000
             await session.commit()
-        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
-        assert status == BuyStatus.NO_REPUTATION
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.NO_REPUTATION
+        assert (result.reputation_price, result.gold_price) == (100, 1000)
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation) == (6, 1, 99)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (6, 1, 99, 1000)
 
         async with async_session() as session:
             stored = (await session.execute(
@@ -1553,10 +1569,10 @@ def test_concentration_potion_is_bought_for_reputation_with_scaling_price(db_rea
             )).scalar_one()
             stored.reputation = 150
             await session.commit()
-        status, player = await economy.buy_stat(TEST_VK_ID, 'concentration')
-        assert status == BuyStatus.OK
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.OK
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation) == (7, 2, 50)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (7, 2, 50, 0)
     run_test(scenario)
 
 

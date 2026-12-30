@@ -24,6 +24,7 @@ class EatStatus(StrEnum):
 class BuyStatus(StrEnum):
     OK = 'ok'
     NO_REPUTATION = 'no_reputation'
+    NO_GOLD = 'no_gold'
 
 
 class RingUpgradeStatus(StrEnum):

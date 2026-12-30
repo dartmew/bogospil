@@ -84,8 +84,23 @@ class SkillSlotPurchaseResult(NamedTuple):
     new_slot_index: int | None = None
 
 
+class StatBuyResult(NamedTuple):
+    status: BuyStatus
+    player: Player
+    reputation_price: int
+    gold_price: int
+
+
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
 REPUTATION_STAT_FIELDS = ('strength', 'agility', 'endurance', 'concentration')
+STAT_POTION_REPUTATION_STEP = 50
+STAT_POTION_GOLD_MULTIPLIER = 10
+
+
+def stat_potion_prices(purchases: int) -> tuple[int, int]:
+    '''Цены следующего зелья: репутация 50 × n и золото в 10 раз больше.'''
+    reputation_price = (purchases + 1) * STAT_POTION_REPUTATION_STEP
+    return reputation_price, reputation_price * STAT_POTION_GOLD_MULTIPLIER
 
 
 async def get_tavern_view(vk_id: int) -> TavernView:
@@ -217,23 +232,27 @@ async def buy_passive_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
         )
 
 
-async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
-    '''Покупка +1 к первичной стате за репутацию. Цена растёт навсегда (счётчик покупок).
-    Возвращает (статус, player): BuyStatus.OK | NO_REPUTATION.'''
+async def buy_stat(vk_id: int, stat_field: str) -> StatBuyResult:
+    '''Покупка +1 к стате за репутацию и золото. Обе цены растут навсегда (счётчик покупок).'''
     if stat_field not in REPUTATION_STAT_FIELDS:
         raise ValueError(f'Неизвестный стат для покупки за репутацию: {stat_field}')
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         purchases = getattr(player, stat_field + '_purchases')
-        price = (purchases + 1) * 50
-        if player.reputation < price:
-            return BuyStatus.NO_REPUTATION, player
-        player.reputation -= price
+        reputation_price, gold_price = stat_potion_prices(purchases)
+        if player.reputation < reputation_price:
+            return StatBuyResult(BuyStatus.NO_REPUTATION, player, reputation_price, gold_price)
+        if player.gold < gold_price:
+            return StatBuyResult(BuyStatus.NO_GOLD, player, reputation_price, gold_price)
+        player.reputation -= reputation_price
+        player.gold -= gold_price
         setattr(player, stat_field, getattr(player, stat_field) + 1)
         setattr(player, stat_field + '_purchases', purchases + 1)
         await session.commit()
-        await publish_event('buy_stat', vk_id, {'stat': stat_field})
-        return BuyStatus.OK, player
+        await publish_event('buy_stat', vk_id, {
+            'stat': stat_field, 'reputation_price': reputation_price, 'gold_price': gold_price,
+        })
+        return StatBuyResult(BuyStatus.OK, player, reputation_price, gold_price)
 
 
 async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:

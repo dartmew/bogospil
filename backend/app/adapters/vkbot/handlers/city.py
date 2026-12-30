@@ -264,15 +264,19 @@ async def shop_sell_handler(message: Message) -> None:
 
 
 def _alchemy_text(player, cores: int) -> str:
+    def price(purchases: int) -> str:
+        reputation, gold = economy.stat_potion_prices(purchases)
+        return f'{reputation} ⭐ + {gold} 🪙'
+
     return (
         '⚗️ Зал алхимии.\n'
         'У дальней стены пылает печь, а на полках теснятся склянки с зельями.\n\n'
-        'Зелья характеристик за репутацию:\n'
-        f'⭐ Репутация: {player.reputation}\n'
-        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье концентрации — {(player.concentration_purchases + 1) * 50} ⭐\n\n'
+        'Зелья характеристик за репутацию и золото:\n'
+        f'⭐ Репутация: {player.reputation} · 🪙 Золото: {player.gold}\n'
+        f'🧪 Зелье силы — {price(player.strength_purchases)}\n'
+        f'🧪 Зелье ловкости — {price(player.agility_purchases)}\n'
+        f'🧪 Зелье выносливости — {price(player.endurance_purchases)}\n'
+        f'🧪 Зелье концентрации — {price(player.concentration_purchases)}\n\n'
         '🔥 Алхимическая печь.\n'
         f'🧿 Ядер зверя: {cores}\n'
         f'Переплавка: {alchemy.SMELT_CORE_COST} ядер → {round(alchemy.SMELT_SUCCESS_CHANCE * 100)}% шанс Небесного ядра.\n'
@@ -605,11 +609,17 @@ async def buy_stat_handler(message: Message) -> None:
     if await blocked(message):
         return
     stat_field = STAT_FIELDS[message.text]
-    status, player = await economy.buy_stat(message.from_id, stat_field)
-    if status == BuyStatus.NO_REPUTATION:
-        text = 'Не хватает репутации.'
+    result = await economy.buy_stat(message.from_id, stat_field)
+    player = result.player
+    if result.status == BuyStatus.NO_REPUTATION:
+        text = f'Не хватает репутации: нужно {result.reputation_price} ⭐.'
+    elif result.status == BuyStatus.NO_GOLD:
+        text = f'Не хватает золота: доплата стоит {result.gold_price} 🪙.'
     else:
-        text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
+        text = (
+            f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n'
+            f'⭐ Осталось: {player.reputation} · 🪙 Осталось: {player.gold}'
+        )
     cores = await alchemy.get_beast_core_count(message.from_id)
     await message.answer(
         text + '\n\n' + _alchemy_text(player, cores),

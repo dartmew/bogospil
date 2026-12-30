@@ -1,7 +1,9 @@
 from types import SimpleNamespace
 
 from app.application import players
-from app.application.economy import PERMANENT_STAT_FIELDS, REPUTATION_STAT_FIELDS
+from app.application.economy import (
+    PERMANENT_STAT_FIELDS, REPUTATION_STAT_FIELDS, stat_potion_prices,
+)
 from app.application.training import (
     TRAINING_BATTLE_CAP, TRAINING_STATS, floor_growth_multiplier, training_threshold,
 )
@@ -31,6 +33,12 @@ def test_permanent_stat_items_only_raise_three_primary_stats():
 
 def test_reputation_potions_now_include_concentration():
     assert REPUTATION_STAT_FIELDS == ('strength', 'agility', 'endurance', 'concentration')
+
+
+def test_stat_potion_gold_surcharge_matches_reputation_ladder():
+    assert [stat_potion_prices(purchases) for purchases in range(3)] == [
+        (50, 500), (100, 1000), (150, 1500),
+    ]
 
 
 def test_death_can_take_concentration(monkeypatch):

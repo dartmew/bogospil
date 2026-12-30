@@ -79,14 +79,15 @@ def test_skill_slots_back_button_returns_to_guild():
 
 def test_alchemy_hall_contains_four_stat_potions_and_core_smelting():
     player = SimpleNamespace(
-        reputation=300, strength_purchases=0, agility_purchases=0,
+        reputation=300, gold=1234, strength_purchases=0, agility_purchases=0,
         endurance_purchases=0, concentration_purchases=0,
     )
     text = city._alchemy_text(player, 12)
     assert 'Зал алхимии' in text
     assert 'Репутация: 300' in text
+    assert 'Золото: 1234' in text
     for name in ('силы', 'ловкости', 'выносливости', 'концентрации'):
-        assert f'Зелье {name} — 50 ⭐' in text
+        assert f'Зелье {name} — 50 ⭐ + 500 🪙' in text
     assert 'Алхимическая печь' in text
     assert 'Ядер зверя: 12' in text
     assert 'Переплавка: 50 ядер' in text
