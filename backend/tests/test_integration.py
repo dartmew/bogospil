@@ -12,6 +12,7 @@ from app.application.combat import (
 from app.application.combat_stats import get_player_passive_bonuses, max_hp_for, to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_PRICES
 from app.application.food import FOOD_BY_KEY, active_food_buff, utc_now
+from app.application.skills import next_passive_slot_price
 from app.application.inventory import (
     INVENTORY_CAPACITY, add_item_to_inventory, inventory_cells_used,
     remove_item_from_inventory, ring_capacity,
@@ -20,6 +21,7 @@ from app.application.players import apply_death_penalty, get_or_create_player
 from app.application.training import TRAINING_BATTLE_CAP, award_training
 from app.application.statuses import (
     EatStatus, PavilionStatus, PotionStatus, RestStatus, RingUpgradeStatus, ShopStatus,
+    SkillSlotStatus,
 )
 from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
@@ -1394,4 +1396,119 @@ def test_ring_upgrades_raise_actual_item_capacity(db_ready):
             assert await add_item_to_inventory(session, player.id, blocker) is True
             assert await inventory_cells_used(session, player.id) == 17
             await session.commit()
+    run_test(scenario)
+
+
+def test_second_active_skill_slot_costs_25k_and_is_bought_once(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 24_999
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.NOT_ENOUGH_GOLD
+        assert (result.price, result.new_slot_index) == (25_000, None)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 24_999
+
+        async with async_session() as session:
+            active = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            passive = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'passive',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in active] == [0]
+            assert [slot.slot_index for slot in passive] == [0, 1]
+
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 25_000
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.OK
+        assert (result.price, result.new_slot_index) == (25_000, 1)
+        assert result.player.gold == 0
+        async with async_session() as session:
+            active = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in active] == [0, 1]
+            assert all(slot.skill_id is None for slot in active)
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 30_000
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.ACTIVE_SLOT_ALREADY_OPEN
+        assert result.price == 25_000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 30_000
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                )
+            )).scalars().all()
+            assert len(rows) == 2
+    run_test(scenario)
+
+
+def test_passive_skill_slots_cost_25k_and_double_without_limit(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 175_000
+            await session.commit()
+
+        for expected_price, expected_index, expected_gold in [
+            (25_000, 2, 150_000),
+            (50_000, 3, 100_000),
+            (100_000, 4, 0),
+        ]:
+            result = await economy.buy_passive_skill_slot(TEST_VK_ID)
+            assert result.status == SkillSlotStatus.OK
+            assert (result.price, result.new_slot_index) == (expected_price, expected_index)
+            assert result.player.gold == expected_gold
+
+        async with async_session() as session:
+            passive = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'passive',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in passive] == [0, 1, 2, 3, 4]
+            assert all(slot.skill_id is None for slot in passive)
+
+        result = await economy.buy_passive_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.NOT_ENOUGH_GOLD
+        assert result.price == next_passive_slot_price(5) == 200_000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 0
+        async with async_session() as session:
+            assert (await economy.get_guild_view(TEST_VK_ID)).active_slots == 1
+            assert (await economy.get_guild_view(TEST_VK_ID)).passive_slots == 5
+            assert (await economy.get_guild_view(TEST_VK_ID)).next_passive_slot_price == 200_000
     run_test(scenario)

@@ -8,15 +8,19 @@ from app.application.food import (
 )
 from app.application.players import _get_or_create_player
 from app.application.statuses import (
-    BuyStatus, EatStatus, PotionStatus, RingUpgradeStatus, TraumaStatus,
+    BuyStatus, EatStatus, PotionStatus, RingUpgradeStatus, SkillSlotStatus, TraumaStatus,
 )
 from app.application.inventory import (
     next_ring_upgrade_price, remove_item_from_inventory, ring_capacity,
 )
+from app.application.skills import (
+    ACTIVE_SKILL_SLOT_PRICE, PURCHASABLE_ACTIVE_SKILL_SLOTS, ensure_skill_slots,
+    next_passive_slot_index, next_passive_slot_price, skill_slot_counts,
+)
 from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
-from app.infrastructure.models import InventoryItem, Item, Player
+from app.infrastructure.models import InventoryItem, Item, Player, SkillSlot
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.trauma_repository import TraumaRepository
 
@@ -63,6 +67,21 @@ class RingUpgradeResult(NamedTuple):
     price: int
     old_capacity: int
     new_capacity: int
+
+
+class GuildView(NamedTuple):
+    player: Player
+    active_slots: int
+    passive_slots: int
+    next_passive_slot_price: int
+
+
+class SkillSlotPurchaseResult(NamedTuple):
+    status: SkillSlotStatus
+    player: Player
+    slot_type: str
+    price: int
+    new_slot_index: int | None = None
 
 
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
@@ -137,6 +156,63 @@ async def buy_ring_upgrade(vk_id: int) -> RingUpgradeResult:
         })
         return RingUpgradeResult(
             RingUpgradeStatus.OK, player, price, old_capacity, new_capacity,
+        )
+
+
+async def get_guild_view(vk_id: int) -> GuildView:
+    '''Зал Секты: игрок, открытые слоты техник и цена следующего пассивного.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        active_slots, passive_slots = await skill_slot_counts(session, player.id)
+        return GuildView(player, active_slots, passive_slots, next_passive_slot_price(passive_slots))
+
+
+async def buy_active_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
+    '''Разово открыть второй активный слот за 25 000 золота. Третий не продаётся.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        active_slots, _ = await skill_slot_counts(session, player.id)
+        price = ACTIVE_SKILL_SLOT_PRICE
+        if active_slots >= PURCHASABLE_ACTIVE_SKILL_SLOTS:
+            return SkillSlotPurchaseResult(
+                SkillSlotStatus.ACTIVE_SLOT_ALREADY_OPEN, player, 'active', price,
+            )
+        if player.gold < price:
+            return SkillSlotPurchaseResult(SkillSlotStatus.NOT_ENOUGH_GOLD, player, 'active', price)
+        player.gold -= price
+        new_index = 1
+        session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=new_index))
+        await session.commit()
+        await publish_event('buy_skill_slot', vk_id, {
+            'slot_type': 'active', 'slot_index': new_index, 'price': price,
+        })
+        return SkillSlotPurchaseResult(
+            SkillSlotStatus.OK, player, 'active', price, new_index,
+        )
+
+
+async def buy_passive_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
+    '''Открыть следующий пассивный слот; цена 25 000 × 2^n, без верхнего лимита.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        _, passive_slots = await skill_slot_counts(session, player.id)
+        price = next_passive_slot_price(passive_slots)
+        if player.gold < price:
+            return SkillSlotPurchaseResult(
+                SkillSlotStatus.NOT_ENOUGH_GOLD, player, 'passive', price,
+            )
+        player.gold -= price
+        new_index = await next_passive_slot_index(session, player.id)
+        session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=new_index))
+        await session.commit()
+        await publish_event('buy_skill_slot', vk_id, {
+            'slot_type': 'passive', 'slot_index': new_index, 'price': price,
+        })
+        return SkillSlotPurchaseResult(
+            SkillSlotStatus.OK, player, 'passive', price, new_index,
         )
 
 

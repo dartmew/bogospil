@@ -108,7 +108,12 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
 
   useEffect(() => {
     void load().finally(() => setLoaded(true));
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
       if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     };
   }, []);

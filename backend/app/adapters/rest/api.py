@@ -14,12 +14,11 @@ from app.application.combat_stats import to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_SLOT
 from app.application.economy import consume_item
 from app.application.food import active_food_buff, food_cooldown_remaining
+from app.application.skills import MAX_ACTIVE_SKILL_SLOTS, ensure_skill_slots
 from app.application.equipment import HAND_SLOTS, can_equip_in_slot, validate_hand_layout
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory, ring_capacity
 from app.application.statuses import PotionStatus
 from app.adapters.rest.auth import get_vk_user
-
-DEFAULT_SKILL_SLOTS = [('active', 0), ('passive', 0), ('passive', 1)]
 
 SLOT_TO_TYPE = {
     'head': 'armor_head',
@@ -107,16 +106,6 @@ async def get_player(vk_id: int = Depends(get_vk_user)):
         )
 
 
-async def _ensure_skill_slots(session, player_id: int) -> None:
-    existing = (await session.execute(
-        select(SkillSlot).where(SkillSlot.player_id == player_id)
-    )).scalars().all()
-    if not existing:
-        for slot_type, slot_index in DEFAULT_SKILL_SLOTS:
-            session.add(SkillSlot(player_id=player_id, slot_type=slot_type, slot_index=slot_index))
-        await session.commit()
-
-
 @router.get('/inventory')
 async def get_inventory(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
@@ -152,7 +141,7 @@ async def get_skills(vk_id: int = Depends(get_vk_user)):
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
 
-        await _ensure_skill_slots(session, player.id)
+        await ensure_skill_slots(session, player.id)
 
         rows = (await session.execute(
             select(SkillSlot, Skill)
@@ -185,7 +174,9 @@ async def insert_book(slot_type: str, slot_index: int, item_id: int, vk_id: int 
         if skill is None or skill.slot_type != slot_type:
             raise HTTPException(status_code=400, detail='Skill type mismatch')
 
-        await _ensure_skill_slots(session, player.id)
+        await ensure_skill_slots(session, player.id)
+        if slot_type == 'active' and slot_index >= MAX_ACTIVE_SKILL_SLOTS:
+            raise HTTPException(status_code=400, detail='Active skill slots are limited to 3')
         slot = (await session.execute(
             select(SkillSlot).where(
                 SkillSlot.player_id == player.id,
@@ -208,7 +199,7 @@ async def remove_book(slot_type: str, slot_index: int, vk_id: int = Depends(get_
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
 
-        await _ensure_skill_slots(session, player.id)
+        await ensure_skill_slots(session, player.id)
         slot = (await session.execute(
             select(SkillSlot).where(
                 SkillSlot.player_id == player.id,

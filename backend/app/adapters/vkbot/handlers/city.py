@@ -3,10 +3,14 @@ from vkbottle.bot import Message
 from app.application import alchemy, economy, pavilion, players, progression, shop
 from app.application.food import FOOD_BY_KEY, FOOD_BY_NAME, FOOD_OFFERS, STAT_LABELS, format_duration
 from app.application.statuses import (
-    BuyStatus, EatStatus, PavilionStatus, RingUpgradeStatus, ShopStatus, SmeltStatus, TraumaStatus,
+    BuyStatus, EatStatus, PavilionStatus, RingUpgradeStatus, ShopStatus, SkillSlotStatus,
+    SmeltStatus, TraumaStatus,
 )
 from app.application.inventory import (
     RING_UPGRADE_CAPACITY_BONUS, next_ring_upgrade_price, ring_capacity,
+)
+from app.application.skills import (
+    ACTIVE_SKILL_SLOT_PRICE, MAX_ACTIVE_SKILL_SLOTS, PURCHASABLE_ACTIVE_SKILL_SLOTS,
 )
 from app.adapters.vkbot.art import location_attachment
 from app.adapters.vkbot.bot import bot
@@ -518,8 +522,15 @@ async def pavilion_buy_book_handler(message: Message) -> None:
     await _buy_pavilion_technique(message)
 
 
-def _guild_text(player) -> str:
+def _guild_text(view: economy.GuildView) -> str:
+    player = view.player
     capacity = ring_capacity(player)
+    if view.active_slots >= MAX_ACTIVE_SKILL_SLOTS:
+        active_line = 'Все три активных слота открыты.'
+    elif view.active_slots >= PURCHASABLE_ACTIVE_SKILL_SLOTS:
+        active_line = 'Второй слот открыт; третий пока недоступен.'
+    else:
+        active_line = f'Второй слот активного навыка — {ACTIVE_SKILL_SLOT_PRICE} 🪙.'
     return (
         f'Ты в Зале Секты Небесной Лестницы. Зелья улучшения характеристик:\n'
         f'⭐ Репутация: {player.reputation} · 🪙 Золото: {player.gold}\n\n'
@@ -528,7 +539,10 @@ def _guild_text(player) -> str:
         f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n\n'
         f'🌀 Пространственное кольцо: {capacity} ячеек.\n'
         f'Расширение до {capacity + RING_UPGRADE_CAPACITY_BONUS} ячеек — '
-        f'{next_ring_upgrade_price(player)} 🪙.'
+        f'{next_ring_upgrade_price(player)} 🪙.\n\n'
+        f'⚔️ Активные слоты: {view.active_slots} / {MAX_ACTIVE_SKILL_SLOTS}. {active_line}\n'
+        f'🛡️ Пассивные слоты: {view.passive_slots}. '
+        f'Следующий слот — {view.next_passive_slot_price} 🪙 (без лимита).'
     )
 
 
@@ -536,9 +550,9 @@ def _guild_text(player) -> str:
 async def guild_handler(message: Message) -> None:
     if await blocked(message):
         return
-    player = await players.get_or_create_player(message.from_id)
+    view = await economy.get_guild_view(message.from_id)
     await message.answer(
-        _guild_text(player), keyboard=guild_keyboard(), attachment=location_attachment('guild'),
+        _guild_text(view), keyboard=guild_keyboard(), attachment=location_attachment('guild'),
     )
 
 
@@ -567,9 +581,46 @@ async def buy_ring_upgrade_handler(message: Message) -> None:
         )
     else:
         text = f'Не хватает золота: расширение стоит {result.price} 🪙.'
+    view = await economy.get_guild_view(message.from_id)
     await message.answer(
-        text + '\n\n' + _guild_text(result.player), keyboard=guild_keyboard(),
+        text + '\n\n' + _guild_text(view), keyboard=guild_keyboard(),
     )
+
+
+@bot.on.message(text='Открыть второй слот')
+async def buy_active_skill_slot_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    result = await economy.buy_active_skill_slot(message.from_id)
+    if result.status == SkillSlotStatus.OK:
+        text = (
+            '⚔️ Открыт второй слот активного навыка.\n'
+            f'🪙 Списано: {result.price}.\n🪙 Осталось: {result.player.gold}.\n'
+            'Новый слот уже доступен в VK Mini App. Третий слот пока недоступен.'
+        )
+    elif result.status == SkillSlotStatus.ACTIVE_SLOT_ALREADY_OPEN:
+        text = 'Второй слот активного навыка уже открыт. Третий пока недоступен.'
+    else:
+        text = f'Не хватает золота: второй слот стоит {result.price} 🪙.'
+    view = await economy.get_guild_view(message.from_id)
+    await message.answer(text + '\n\n' + _guild_text(view), keyboard=guild_keyboard())
+
+
+@bot.on.message(text='Добавить пассивный слот')
+async def buy_passive_skill_slot_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    result = await economy.buy_passive_skill_slot(message.from_id)
+    if result.status == SkillSlotStatus.OK:
+        text = (
+            '🛡️ Открыт новый пассивный слот.\n'
+            f'🪙 Списано: {result.price}.\n🪙 Осталось: {result.player.gold}.\n'
+            'Новый слот уже доступен в VK Mini App.'
+        )
+    else:
+        text = f'Не хватает золота: следующий пассивный слот стоит {result.price} 🪙.'
+    view = await economy.get_guild_view(message.from_id)
+    await message.answer(text + '\n\n' + _guild_text(view), keyboard=guild_keyboard())
 
 
 @bot.on.message(text=['Алтарь Предков', 'Часовня'])
