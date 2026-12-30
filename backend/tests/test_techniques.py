@@ -84,6 +84,21 @@ def test_quick_stab_has_bonus_crit_chance():
     assert result.damage == 30
 
 
+def test_shadow_cut_has_burst_crit_and_ignores_half_armor():
+    stats = make_stats(agility=10, weapon_damage=3)
+    effects = {
+        'power': 'agility', 'power_mult': 2.0, 'crit_chance_bonus': 15,
+        'armor_ignore_percent': 50,
+    }
+    monster = make_monster(armor=100)
+    plain, _ = game.player_skill_attack(stats, monster, effects, FixedRng(0.0, 0.5, 0.99))
+    crit, _ = game.player_skill_attack(stats, monster, effects, FixedRng(0.0, 0.5, 0.15))
+    assert plain.crit is False
+    assert plain.damage == 31    # 23 × 2.0 × 100 / 150 (половина брони)
+    assert crit.crit is True      # базовые 10% + 15 п.п. навыка > 15%
+    assert crit.damage == 46
+
+
 def test_weak_spot_increases_crit_damage():
     stats = make_stats(weapon_damage=6, crit_damage_bonus=0.25)
     result, _ = game.player_skill_attack(

@@ -10,7 +10,7 @@ from app.infrastructure.events import publish_event
 from app.infrastructure.models import InventoryItem, Item, Player
 
 
-SHOP_PRICES = {'potion_hp': 15}
+SHOP_PRICES = {'potion_hp': 150}
 RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
 
 

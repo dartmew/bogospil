@@ -170,7 +170,7 @@ def test_shop_offers_include_price_owned_and_sell_prices(db_ready):
         offers = await shop.get_shop_offers(TEST_VK_ID)
         assert len(offers) == 1
         assert offers[0].key == 'potion_hp'
-        assert offers[0].price == 15
+        assert offers[0].price == 150
         assert offers[0].owned == 2
 
         sell_offers = await shop.get_sell_offers(TEST_VK_ID)
@@ -187,15 +187,15 @@ def test_shop_buy_potion_success(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 100
+            stored.gold = 300
             await session.commit()
         potion_id = await _item_id('potion_hp')
 
         result = await shop.buy_item(TEST_VK_ID, potion_id)
 
         assert result.status == ShopStatus.OK
-        assert result.price == 15
-        assert result.player.gold == 85
+        assert result.price == 150
+        assert result.player.gold == 150
         assert (await _inventory(player.id))['potion_hp'] == 3
     run_test(scenario)
 
@@ -248,7 +248,7 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
         view = await pavilion.get_pavilion_view(TEST_VK_ID)
-        assert len(view.offers) == 17
+        assert len(view.offers) == 19
         assert {offer.category for offer in view.offers} == set(pavilion.TECHNIQUE_CATEGORIES)
         assert len([o for o in view.offers if o.category == 'general']) == 6
         assert all((offer.gold_price, offer.core_price) == (5000, 100)
@@ -259,6 +259,14 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
         mage = await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')
         assert {offer.key for offer in mage.offers} == {
             'fireball', 'ash_burst', 'flame_fan', 'living_fire', 'smoke_trail',
+        }
+        rogue = await pavilion.get_pavilion_view(TEST_VK_ID, 'rogue')
+        assert {offer.key for offer in rogue.offers} == {
+            'quick_stab', 'shadow_cut', 'weak_spot', 'shadow_reply',
+        }
+        tank = await pavilion.get_pavilion_view(TEST_VK_ID, 'tank')
+        assert {offer.key for offer in tank.offers} == {
+            'earth_weight', 'earth_cover', 'retaliation', 'stone_stamina',
         }
         assert all(offer.gold_price > 0 and offer.core_price > 0 for offer in view.offers)
         assert next(offer for offer in view.offers if offer.key == 'power_strike').owned == 1
@@ -1106,7 +1114,7 @@ def test_tavern_simple_meal_restores_satiety_and_hp(db_ready):
         assert result.meal.name == 'Простое блюдо'
         assert result.healed == 40
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (85, 100, 45)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (80, 100, 45)
         assert fresh.food_buff_stat is None
         assert fresh.food_cooldown_until is None
 
@@ -1129,12 +1137,12 @@ def test_tavern_simple_meal_restores_satiety_and_hp(db_ready):
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
             stored.satiety = 50
-            stored.gold = 14
+            stored.gold = 19
             await session.commit()
         result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
         assert result.status == EatStatus.NO_GOLD
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (14, 50, 10)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (19, 50, 10)
     run_test(scenario)
 
 
@@ -1159,7 +1167,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert 5390 <= result.buff.remaining_seconds <= 5400
         assert 5390 <= result.cooldown_seconds <= 5400
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (850, 100, 45)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (700, 100, 45)
         assert fresh.food_buff_stat == 'strength'
         assert fresh.food_buff_until is not None
         assert fresh.food_cooldown_until is not None
@@ -1175,7 +1183,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         result = await economy.eat_food(TEST_VK_ID, 'quail_pot')
         assert result.status == EatStatus.COOLDOWN
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert fresh.gold == 850
+        assert fresh.gold == 700
 
         # Простое блюдо не входит в общий кулдаун и не снимает активный бафф.
         async with async_session() as session:
@@ -1189,7 +1197,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert result.status == EatStatus.OK
         assert result.healed == 35
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.hp, fresh.satiety) == (835, 45, 100)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (680, 45, 100)
         assert fresh.food_buff_stat == 'strength'
         assert fresh.food_buff_until == first_buff_until
         assert fresh.food_cooldown_until == first_cooldown_until
@@ -1199,7 +1207,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 200
+            stored.gold = 400
             stored.hp = 1
             stored.satiety = 100
             stored.food_buff_stat = None
@@ -1210,7 +1218,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert result.status == EatStatus.OK
         assert result.cooldown_seconds > 5300
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.hp, fresh.satiety) == (50, 45, 100)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (100, 45, 100)
         assert fresh.food_buff_stat == 'concentration'
     run_test(scenario)
 
@@ -1720,4 +1728,46 @@ def test_victory_grants_scaled_beast_cores_and_reports_loot(
         message = FakeVkMessage()
         await send_turn_result(message, turn, '⚔️ Победа')
         assert '🎁 Добыча: Ядро зверя ×3.' in message.answers[0][0]
+    run_test(scenario)
+
+
+def test_earth_cover_reduces_two_enemy_hits_then_expires(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.endurance = 100
+            stored.hp = 500
+            skill = (await session.execute(select(Skill).where(Skill.key == 'earth_cover'))).scalar_one()
+            assert skill.effects == {'ward_percent': 40, 'ward_turns': 2, 'cooldown': 4}
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+
+        def fixed_hit(stats, monster, rng=None):
+            return AttackResult(True, 100, False), max(0, stats.hp - 100)
+
+        monkeypatch.setattr(game_domain, 'monster_attack', fixed_hit)
+        opened = await use_skill(TEST_VK_ID, skill_id)
+        assert opened.player_hit.hit is False
+        assert opened.monster.hp == 5000
+        assert opened.monster_hit.damage == 60
+        assert opened.player.hp == 440
+        state = BattleStateRepository()
+        assert await state.ward_damage_reduction(TEST_VK_ID) == 40
+
+        second_hit = await do_attack(TEST_VK_ID)
+        assert second_hit.monster_hit.damage == 60
+        assert second_hit.player.hp == 380
+        assert await state.ward_damage_reduction(TEST_VK_ID) == 0
+
+        third_hit = await do_attack(TEST_VK_ID)
+        assert third_hit.monster_hit.damage == 100
+        assert third_hit.player.hp == 280
     run_test(scenario)
