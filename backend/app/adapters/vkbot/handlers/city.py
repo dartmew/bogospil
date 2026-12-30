@@ -21,8 +21,8 @@ from app.adapters.vkbot.keyboards import (
     alchemy_keyboard, chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
     pavilion_category_keyboard, pavilion_cultivation_keyboard, pavilion_home_keyboard,
     sect_quarter_back_keyboard, sect_quarter_keyboard,
-    shop_keyboard, shop_sell_keyboard, start_keyboard, tavern_keyboard, trade_row_back_keyboard,
-    trade_row_keyboard,
+    shop_keyboard, shop_sell_keyboard, skill_slots_keyboard, start_keyboard, tavern_keyboard,
+    trade_row_back_keyboard, trade_row_keyboard,
 )
 
 
@@ -263,18 +263,31 @@ async def shop_sell_handler(message: Message) -> None:
     )
 
 
-@bot.on.message(text='Алхимическая печь')
-async def alchemy_furnace_handler(message: Message) -> None:
-    if await blocked(message):
-        return
-    cores = await alchemy.get_beast_core_count(message.from_id)
-    await message.answer(
+def _alchemy_text(player, cores: int) -> str:
+    return (
+        '⚗️ Зал алхимии.\n'
+        'У дальней стены пылает печь, а на полках теснятся склянки с зельями.\n\n'
+        'Зелья характеристик за репутацию:\n'
+        f'⭐ Репутация: {player.reputation}\n'
+        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n'
+        f'🧪 Зелье концентрации — {(player.concentration_purchases + 1) * 50} ⭐\n\n'
         '🔥 Алхимическая печь.\n'
-        'В горне танцует изумрудное пламя. Жар выжигает примеси из Ядер зверя.\n\n'
         f'🧿 Ядер зверя: {cores}\n'
         f'Переплавка: {alchemy.SMELT_CORE_COST} ядер → {round(alchemy.SMELT_SUCCESS_CHANCE * 100)}% шанс Небесного ядра.\n'
-        'При неудаче 10 ядер сгорят, 40 вернутся.\n\n'
-        'Что будешь делать?',
+        'При неудаче 10 ядер сгорят, 40 вернутся.'
+    )
+
+
+@bot.on.message(text=['Зал алхимии', 'Алхимическая печь'])
+async def alchemy_hall_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    player = await players.get_or_create_player(message.from_id)
+    cores = await alchemy.get_beast_core_count(message.from_id)
+    await message.answer(
+        _alchemy_text(player, cores),
         keyboard=alchemy_keyboard(cores >= alchemy.SMELT_CORE_COST),
         attachment=location_attachment('alchemy_furnace'),
     )
@@ -301,7 +314,10 @@ async def smelt_beast_cores_handler(message: Message) -> None:
         text = '🔥 Пространственное кольцо заполнено. Освободи место для Небесного ядра.'
     else:
         text = '🔥 Печь молчит: рецепт недоступен.'
-    await message.answer(text, keyboard=alchemy_keyboard(result.remaining_cores >= alchemy.SMELT_CORE_COST))
+    await message.answer(
+        text + '\n\n' + _alchemy_text(result.player, result.remaining_cores),
+        keyboard=alchemy_keyboard(result.remaining_cores >= alchemy.SMELT_CORE_COST),
+    )
 
 
 @bot.on.message(text='Кузница')
@@ -529,6 +545,19 @@ async def pavilion_buy_book_handler(message: Message) -> None:
 def _guild_text(view: economy.GuildView) -> str:
     player = view.player
     capacity = ring_capacity(player)
+    return (
+        'Ты в Зале Секты Небесной Лестницы.\n'
+        f'🪙 Золото: {player.gold}\n\n'
+        f'🌀 Пространственное кольцо: {capacity} ячеек.\n'
+        f'Расширение до {capacity + RING_UPGRADE_CAPACITY_BONUS} ячеек — '
+        f'{next_ring_upgrade_price(player)} 🪙.\n\n'
+        f'⚔️ Активные слоты: {view.active_slots} / {MAX_ACTIVE_SKILL_SLOTS}\n'
+        f'🛡️ Пассивные слоты: {view.passive_slots}\n\n'
+        'Открыть или расширить слоты техник можно в разделе «Слоты техник».'
+    )
+
+
+def _skill_slots_text(view: economy.GuildView) -> str:
     if view.active_slots >= MAX_ACTIVE_SKILL_SLOTS:
         active_line = 'Все три активных слота открыты.'
     elif view.active_slots >= PURCHASABLE_ACTIVE_SKILL_SLOTS:
@@ -536,18 +565,13 @@ def _guild_text(view: economy.GuildView) -> str:
     else:
         active_line = f'Второй слот активного навыка — {ACTIVE_SKILL_SLOT_PRICE} 🪙.'
     return (
-        f'Ты в Зале Секты Небесной Лестницы. Зелья улучшения характеристик:\n'
-        f'⭐ Репутация: {player.reputation} · 🪙 Золото: {player.gold}\n\n'
-        f'🧪 Зелье силы — {(player.strength_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье ловкости — {(player.agility_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье выносливости — {(player.endurance_purchases + 1) * 50} ⭐\n'
-        f'🧪 Зелье концентрации — {(player.concentration_purchases + 1) * 50} ⭐\n\n'
-        f'🌀 Пространственное кольцо: {capacity} ячеек.\n'
-        f'Расширение до {capacity + RING_UPGRADE_CAPACITY_BONUS} ячеек — '
-        f'{next_ring_upgrade_price(player)} 🪙.\n\n'
-        f'⚔️ Активные слоты: {view.active_slots} / {MAX_ACTIVE_SKILL_SLOTS}. {active_line}\n'
-        f'🛡️ Пассивные слоты: {view.passive_slots}. '
-        f'Следующий слот — {view.next_passive_slot_price} 🪙 (без лимита).'
+        '⚔️ Слоты техник.\n'
+        'Новые ячейки остаются с тобой навсегда.\n\n'
+        f'Активные слоты: {view.active_slots} / {MAX_ACTIVE_SKILL_SLOTS}.\n'
+        f'{active_line}\n\n'
+        f'🛡️ Пассивные слоты: {view.passive_slots}.\n'
+        f'Следующий пассивный слот — {view.next_passive_slot_price} 🪙 (без лимита).\n\n'
+        'После покупки новый слот сразу появится в VK Mini App.'
     )
 
 
@@ -561,6 +585,18 @@ async def guild_handler(message: Message) -> None:
     )
 
 
+@bot.on.message(text='Слоты техник')
+async def skill_slots_handler(message: Message) -> None:
+    if await blocked(message):
+        return
+    view = await economy.get_guild_view(message.from_id)
+    await message.answer(
+        _skill_slots_text(view),
+        keyboard=skill_slots_keyboard(view.active_slots < PURCHASABLE_ACTIVE_SKILL_SLOTS),
+        attachment=location_attachment('guild'),
+    )
+
+
 @bot.on.message(text=['Зелье силы', 'Зелье ловкости', 'Зелье выносливости', 'Зелье концентрации'])
 async def buy_stat_handler(message: Message) -> None:
     if await blocked(message):
@@ -571,7 +607,11 @@ async def buy_stat_handler(message: Message) -> None:
         text = 'Не хватает репутации.'
     else:
         text = f'Ты выпил зелье. {STAT_NAMES[stat_field]} +1.\n⭐ Осталось: {player.reputation}'
-    await message.answer(text, keyboard=guild_keyboard())
+    cores = await alchemy.get_beast_core_count(message.from_id)
+    await message.answer(
+        text + '\n\n' + _alchemy_text(player, cores),
+        keyboard=alchemy_keyboard(cores >= alchemy.SMELT_CORE_COST),
+    )
 
 
 @bot.on.message(text='Расширить кольцо')
@@ -608,7 +648,10 @@ async def buy_active_skill_slot_handler(message: Message) -> None:
     else:
         text = f'Не хватает золота: второй слот стоит {result.price} 🪙.'
     view = await economy.get_guild_view(message.from_id)
-    await message.answer(text + '\n\n' + _guild_text(view), keyboard=guild_keyboard())
+    await message.answer(
+        text + '\n\n' + _skill_slots_text(view),
+        keyboard=skill_slots_keyboard(view.active_slots < PURCHASABLE_ACTIVE_SKILL_SLOTS),
+    )
 
 
 @bot.on.message(text='Добавить пассивный слот')
@@ -625,7 +668,10 @@ async def buy_passive_skill_slot_handler(message: Message) -> None:
     else:
         text = f'Не хватает золота: следующий пассивный слот стоит {result.price} 🪙.'
     view = await economy.get_guild_view(message.from_id)
-    await message.answer(text + '\n\n' + _guild_text(view), keyboard=guild_keyboard())
+    await message.answer(
+        text + '\n\n' + _skill_slots_text(view),
+        keyboard=skill_slots_keyboard(view.active_slots < PURCHASABLE_ACTIVE_SKILL_SLOTS),
+    )
 
 
 @bot.on.message(text=['Алтарь Предков', 'Часовня'])

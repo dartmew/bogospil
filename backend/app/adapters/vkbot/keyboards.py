@@ -44,7 +44,7 @@ def trade_row_keyboard() -> str:
         .add(Text('Лавка торговца'), color=KeyboardButtonColor.PRIMARY)
         .add(Text('Кузница'), color=KeyboardButtonColor.PRIMARY)
         .row()
-        .add(Text('Алхимическая печь'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Зал алхимии'), color=KeyboardButtonColor.PRIMARY)
         .row()
         .add(Text('В город'))
         .get_json()
@@ -104,6 +104,12 @@ def shop_sell_keyboard(item_names: list[str]) -> str:
 
 def alchemy_keyboard(can_smelt: bool) -> str:
     kb = Keyboard(one_time=False, inline=False)
+    kb.add(Text('Зелье силы'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('Зелье ловкости'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('Зелье выносливости'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('Зелье концентрации'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
     if can_smelt:
         kb.add(Text('Переплавить 50 ядер'), color=KeyboardButtonColor.POSITIVE)
         kb.row()
@@ -263,18 +269,22 @@ def tavern_keyboard() -> str:
 def guild_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)
-        .add(Text('Зелье силы'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Зелье ловкости'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Зелье выносливости'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Зелье концентрации'), color=KeyboardButtonColor.PRIMARY)
-        .row()
         .add(Text('Расширить кольцо'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Открыть второй слот'), color=KeyboardButtonColor.PRIMARY)
-        .add(Text('Добавить пассивный слот'), color=KeyboardButtonColor.PRIMARY)
+        .add(Text('Слоты техник'), color=KeyboardButtonColor.PRIMARY)
         .row()
         .add(Text('В Квартал сект'))
         .get_json()
     )
+
+
+def skill_slots_keyboard(can_open_active: bool) -> str:
+    kb = Keyboard(one_time=False, inline=False)
+    if can_open_active:
+        kb.add(Text('Открыть второй слот'), color=KeyboardButtonColor.PRIMARY)
+    kb.add(Text('Добавить пассивный слот'), color=KeyboardButtonColor.PRIMARY)
+    kb.row()
+    kb.add(Text('Назад в Зал Секты'))
+    return kb.get_json()
 
 
 def chapel_keyboard() -> str:
