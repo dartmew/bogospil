@@ -79,6 +79,18 @@ export interface SkillSlotOut {
 
 const DEV_VK_ID = 858864694;
 
+let bridgeInitPromise: Promise<void> | null = null;
+
+// VK требует сообщить о готовности Mini App. Вне VK вызов тихо игнорируется.
+export function initVkBridge(): Promise<void> {
+  if (bridgeInitPromise === null) {
+    bridgeInitPromise = Promise.resolve(bridge.send('VKWebAppInit'))
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+  return bridgeInitPromise;
+}
+
 // Сырые launch-параметры VK (включая sign). В веб-демо вне VK — фоллбэк на DEV_VK_ID.
 function withLaunch(path: string): string {
   const q = window.location.search.replace(/^\?/, '');
@@ -93,6 +105,7 @@ export async function fetchPlayer(): Promise<Player> {
 }
 
 export async function getVkUser(): Promise<VkUser | null> {
+  await initVkBridge();
   try {
     const data = await Promise.race([
       bridge.send('VKWebAppGetUserInfo'),
