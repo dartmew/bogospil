@@ -16,6 +16,8 @@ class RestStatus(StrEnum):
 class EatStatus(StrEnum):
     FULL = 'full'
     NO_GOLD = 'no_gold'
+    COOLDOWN = 'cooldown'
+    NOT_FOUND = 'not_found'
     OK = 'ok'
 
 

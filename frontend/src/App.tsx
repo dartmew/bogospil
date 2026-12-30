@@ -14,7 +14,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    refreshPlayer();
+    void refreshPlayer();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshPlayer();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
   }, []);
 
   return (

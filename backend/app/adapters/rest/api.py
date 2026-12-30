@@ -7,12 +7,13 @@ from app.infrastructure.models import (
 )
 from app.infrastructure.repositories import PlayerRepository
 from app.adapters.rest.schemas import (
-    EquipmentOut, EquipmentSetIn, InventoryItemOut, ItemOut, PlayerOut,
+    EquipmentOut, EquipmentSetIn, FoodBuffOut, InventoryItemOut, ItemOut, PlayerOut,
     SkillOut, SkillSlotOut,
 )
 from app.application.combat_stats import to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_SLOT
 from app.application.economy import consume_item
+from app.application.food import active_food_buff, food_cooldown_remaining
 from app.application.equipment import HAND_SLOTS, can_equip_in_slot, validate_hand_layout
 from app.application.inventory import add_item_to_inventory, remove_item_from_inventory
 from app.application.statuses import PotionStatus
@@ -42,7 +43,9 @@ router = APIRouter(prefix='/players', tags=['players'])
 
 
 def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: int = 0,
-                max_hp: int | None = None) -> PlayerOut:
+                max_hp: int | None = None, hp: int | None = None,
+                food_buff: FoodBuffOut | None = None,
+                food_cooldown_remaining_seconds: int = 0) -> PlayerOut:
     return PlayerOut(
         vk_id=player.vk_id,
         max_floor=player.max_floor,
@@ -53,7 +56,7 @@ def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: in
         luck=player.luck,
         accuracy=player.accuracy,
         concentration=player.concentration,
-        hp=player.hp,
+        hp=hp if hp is not None else player.hp,
         max_hp=max_hp if max_hp is not None else combat.max_hp(player.endurance, player.trauma_count),
         satiety=player.satiety,
         gold=player.gold,
@@ -63,6 +66,8 @@ def _player_out(player: Player, attack: int = 0, armor: int = 0, penetration: in
         attack=attack,
         armor=armor,
         penetration=penetration,
+        food_buff=food_buff,
+        food_cooldown_remaining_seconds=food_cooldown_remaining_seconds,
     )
 
 
@@ -80,13 +85,25 @@ async def get_player(vk_id: int = Depends(get_vk_user)):
         player = await _get_player_or_404(session, vk_id)
 
         eq = await to_combat_stats(session, player)
-        attack = player.strength * 2 + round(eq.weapon_damage)
+        max_hp = combat.max_hp(eq.endurance, player.trauma_count, eq.hp_bonus_percent)
+        buff = active_food_buff(player)
+        buff_out = FoodBuffOut(
+            stat=buff.stat,
+            stat_label=buff.stat_label,
+            name=buff.name,
+            bonus=buff.bonus,
+            expires_at=buff.expires_at,
+            remaining_seconds=buff.remaining_seconds,
+        ) if buff is not None else None
         return _player_out(
             player,
-            attack=attack,
+            attack=eq.strength * 2 + round(eq.weapon_damage),
             armor=round(eq.armor),
             penetration=round(eq.penetration),
-            max_hp=combat.max_hp(player.endurance, player.trauma_count, eq.hp_bonus_percent),
+            max_hp=max_hp,
+            hp=min(player.hp, max_hp),
+            food_buff=buff_out,
+            food_cooldown_remaining_seconds=food_cooldown_remaining(player),
         )
 
 

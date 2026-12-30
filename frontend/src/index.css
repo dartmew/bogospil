@@ -240,6 +240,67 @@ body {
   line-height: 1.12;
 }
 
+.character-stat__bonus {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  color: #f1d48a;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  vertical-align: 1px;
+  border: 1px solid rgba(225, 188, 108, 0.3);
+  border-radius: 999px;
+  background: rgba(171, 122, 50, 0.15);
+}
+
+.character-food-buff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  color: #c5dcd4;
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid rgba(221, 191, 120, 0.23);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(121, 82, 34, 0.24), rgba(15, 58, 51, 0.2));
+  box-shadow: inset 0 1px 0 rgba(255, 244, 213, 0.04);
+}
+
+.character-food-buff__icon {
+  font-size: 17px;
+  line-height: 1;
+  filter: saturate(0.82);
+}
+
+.character-food-buff__dish {
+  color: #f0e1bd;
+  font-weight: 700;
+}
+
+.character-food-buff__effect {
+  padding: 2px 7px;
+  color: #f2d792;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid rgba(225, 188, 108, 0.25);
+  border-radius: 999px;
+  background: rgba(171, 122, 50, 0.14);
+}
+
+.character-food-buff__time {
+  margin-left: auto;
+  color: #a8c8c0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ── Пространственное кольцо ────────────────────────────────────── */
 
 .ring-panel {

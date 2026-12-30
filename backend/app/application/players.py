@@ -2,9 +2,8 @@ import random
 
 from sqlalchemy import select
 
-from app.application.combat_stats import passive_hp_bonus
+from app.application.combat_stats import max_hp_for
 from app.application.inventory import add_item_to_inventory
-from app.domain import combat
 from app.infrastructure.db import async_session
 from app.infrastructure.models import Item, Player
 from app.infrastructure.repositories import PlayerRepository
@@ -50,13 +49,13 @@ async def get_player(vk_id: int) -> Player | None:
 
 
 async def get_player_max_hp(vk_id: int) -> int:
-    '''Максимальный HP игрока с учётом пассивного бонуса (для отображения).'''
+    '''Максимальный HP игрока с учётом экипировки, пассивок и еды (для отображения).'''
     async with async_session() as session:
         repo = PlayerRepository(session)
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             return 0
-        return combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+        return await max_hp_for(session, player)
 
 
 STAT_DISPLAY = {
@@ -66,10 +65,14 @@ STAT_DISPLAY = {
 
 
 def apply_death_penalty(player: Player) -> str | None:
-    '''Последствия смерти: травма + 25% потеря одной тренируемой статы.
+    '''Последствия смерти: травма, снятый пищевой бафф и 25% потеря одной статы.
+
+    Кулдаун особых блюд смерть не сбрасывает.
     Возвращает название потерянного стата (или None).'''
     player.trauma_count += 1
     player.hp = 0
+    player.food_buff_stat = None
+    player.food_buff_until = None
     if random.random() < 0.25:
         stat = random.choice(list(STAT_DISPLAY))
         current = getattr(player, stat)

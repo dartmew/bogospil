@@ -94,7 +94,7 @@ async def player_detail(vk_id: int):
             raise HTTPException(status_code=404, detail='Player not found')
 
         stats = await to_combat_stats(s, player)
-        max_hp = combat.max_hp(player.endurance, player.trauma_count, stats.hp_bonus_percent)
+        max_hp = combat.max_hp(stats.endurance, player.trauma_count, stats.hp_bonus_percent)
 
         inv_rows = (await s.execute(
             select(InventoryItem, Item).join(Item, InventoryItem.item_id == Item.id)

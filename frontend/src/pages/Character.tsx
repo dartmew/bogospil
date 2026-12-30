@@ -15,16 +15,35 @@ const CHARACTER_STATS = [
   { icon: '🛡️', key: 'armor', label: 'Броня' },
 ] as const;
 
+function formatFoodRemaining(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`;
+}
+
 export default function Character({ player }: { player: Player | null }) {
   const [user, setUser] = useState<VkUser | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     getVkUser().then(setUser);
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   if (!player) return <Spinner size="l" style={{ margin: '40px auto' }} />;
 
   const name = user ? `${user.first_name} ${user.last_name}` : 'Восходящий';
+  const buffEndsAt = player.food_buff ? Date.parse(player.food_buff.expires_at) : 0;
+  const buffRemaining = Number.isFinite(buffEndsAt) ? Math.max(0, Math.ceil((buffEndsAt - now) / 1000)) : 0;
+  const activeFood = player.food_buff && buffRemaining > 0 ? player.food_buff : null;
 
   return (
     <section className="character-summary" aria-label="Сводка персонажа">
@@ -57,14 +76,29 @@ export default function Character({ player }: { player: Player | null }) {
       <div className="character-summary__rule" />
 
       <div className="character-stats" role="list" aria-label="Характеристики">
-        {CHARACTER_STATS.map((stat) => (
-          <div className="character-stat" role="listitem" key={stat.key}>
-            <span className="character-stat__icon" aria-hidden="true">{stat.icon}</span>
-            <span className="character-stat__label">{stat.label}</span>
-            <strong className="character-stat__value">{player[stat.key]}</strong>
-          </div>
-        ))}
+        {CHARACTER_STATS.map((stat) => {
+          const foodBonus = activeFood?.stat === stat.key ? activeFood.bonus : 0;
+          return (
+            <div className="character-stat" role="listitem" key={stat.key}>
+              <span className="character-stat__icon" aria-hidden="true">{stat.icon}</span>
+              <span className="character-stat__label">
+                {stat.label}
+                {foodBonus > 0 && <span className="character-stat__bonus" title="Бонус от еды">+{foodBonus}</span>}
+              </span>
+              <strong className="character-stat__value">{player[stat.key] + foodBonus}</strong>
+            </div>
+          );
+        })}
       </div>
+
+      {activeFood && (
+        <div className="character-food-buff" role="status">
+          <span className="character-food-buff__icon" aria-hidden="true">🍲</span>
+          <span className="character-food-buff__dish">{activeFood.name}</span>
+          <span className="character-food-buff__effect">{activeFood.stat_label} +{activeFood.bonus}</span>
+          <span className="character-food-buff__time">осталось {formatFoodRemaining(buffRemaining)}</span>
+        </div>
+      )}
     </section>
   );
 }

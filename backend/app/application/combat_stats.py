@@ -1,8 +1,10 @@
 from sqlalchemy import select
 
+from app.domain import combat as combat_rules
 from app.domain.engine import PlayerStats
 from app.domain.monster import Archetype as DomainArchetype
 from app.application.cultivation import CULTIVATION_SLOT, equipped_cultivation_effects
+from app.application.food import active_food_buff
 from app.application.stances import stance_bonuses
 from app.infrastructure.db import async_session
 from app.infrastructure.models import (
@@ -108,14 +110,17 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
     p = passive_bonuses([skill.effects or {} for _, skill in passive_rows] + [cultivation_effects])
     armor = max(0.0, (b['armor'] + p['armor'] + stance['armor']) * (1 + p.get('armor_percent', 0) / 100))
     penetration = b['penetration'] + p.get('penetration_bonus', 0) + stance['penetration']
+    food_buff = active_food_buff(player)
+    food_bonus = food_buff.bonus if food_buff is not None else 0
 
     return PlayerStats(
-        strength=player.strength + p['strength'],
-        agility=player.agility + p['agility'] + stance['agility'],
-        endurance=player.endurance,
+        strength=player.strength + p['strength'] + (food_bonus if food_buff and food_buff.stat == 'strength' else 0),
+        agility=player.agility + p['agility'] + stance['agility'] + (food_bonus if food_buff and food_buff.stat == 'agility' else 0),
+        endurance=player.endurance + (food_bonus if food_buff and food_buff.stat == 'endurance' else 0),
         luck=player.luck + b['luck_bonus'] + p['luck'],
         accuracy=player.accuracy + b['accuracy_bonus'] + p['accuracy'] + stance['accuracy'],
-        concentration=player.concentration + b['concentration_bonus'] + stance['concentration'],
+        concentration=player.concentration + b['concentration_bonus'] + stance['concentration']
+        + (food_bonus if food_buff and food_buff.stat == 'concentration' else 0),
         hp=player.hp,
         trauma_count=player.trauma_count,
         weapon_damage=b['weapon_damage'] + stance['weapon_damage'],
@@ -125,6 +130,12 @@ async def to_combat_stats(session, player: Player) -> PlayerStats:
         crit_damage_bonus=p['crit_damage_bonus'],
         passives=p,
     )
+
+
+async def max_hp_for(session, player: Player) -> int:
+    '''Максимальный HP с бонусами экипировки, пассивок и еды.'''
+    stats = await to_combat_stats(session, player)
+    return combat_rules.max_hp(stats.endurance, player.trauma_count, stats.hp_bonus_percent)
 
 
 async def get_player_passive_bonuses(vk_id: int) -> dict:

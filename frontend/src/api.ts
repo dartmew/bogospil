@@ -1,5 +1,14 @@
 import bridge from '@vkontakte/vk-bridge';
 
+export interface FoodBuff {
+  stat: 'strength' | 'agility' | 'endurance' | 'concentration';
+  stat_label: string;
+  name: string;
+  bonus: number;
+  expires_at: string;
+  remaining_seconds: number;
+}
+
 export interface Player {
   vk_id: number;
   max_floor: number;
@@ -20,6 +29,8 @@ export interface Player {
   attack: number;
   armor: number;
   penetration: number;
+  food_buff: FoodBuff | null;
+  food_cooldown_remaining_seconds: number;
 }
 
 export interface VkUser {

@@ -1,11 +1,14 @@
 from sqlalchemy import select
 from typing import NamedTuple
 
-from app.application.combat_stats import passive_hp_bonus
+from app.application.combat_stats import max_hp_for
+from app.application.food import (
+    FOOD_BY_KEY, FOOD_BUFF_DURATION, FOOD_COOLDOWN_DURATION, ActiveFoodBuff, FoodOffer,
+    active_food_buff, food_cooldown_remaining, utc_now,
+)
 from app.application.players import _get_or_create_player
 from app.application.statuses import BuyStatus, EatStatus, PotionStatus, TraumaStatus
 from app.application.inventory import remove_item_from_inventory
-from app.domain import combat
 from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
@@ -34,22 +37,73 @@ class PotionInfo(NamedTuple):
     quantity: int
 
 
+class TavernView(NamedTuple):
+    player: Player
+    active_buff: ActiveFoodBuff | None
+    cooldown_seconds: int
+    max_hp: int
+
+
+class FoodResult(NamedTuple):
+    status: EatStatus
+    player: Player
+    meal: FoodOffer | None
+    healed: int = 0
+    buff: ActiveFoodBuff | None = None
+    cooldown_seconds: int = 0
+
+
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
 
 
-async def eat_food(vk_id: int) -> tuple[EatStatus, Player]:
-    '''Поесть: −15 золота, полная сытость. Возвращает (статус, player): EatStatus.FULL | NO_GOLD | OK.'''
+async def get_tavern_view(vk_id: int) -> TavernView:
+    '''Меню Трактира: игрок, активный бафф и остаток общего КД особых блюд.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
-        if player.satiety >= 100:
-            return EatStatus.FULL, player
-        if player.gold < 15:
-            return EatStatus.NO_GOLD, player
-        player.gold -= 15
+        now = utc_now()
+        return TavernView(
+            player, active_food_buff(player, now), food_cooldown_remaining(player, now),
+            await max_hp_for(session, player),
+        )
+
+
+async def eat_food(vk_id: int, meal_key: str = 'simple_meal') -> FoodResult:
+    '''Купить блюдо в Трактире: списание, лечение, сытость и, для особых, бафф/КД.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        offer = FOOD_BY_KEY.get(meal_key)
+        if offer is None:
+            return FoodResult(EatStatus.NOT_FOUND, player, None)
+        now = utc_now()
+        if offer.special:
+            cooldown = food_cooldown_remaining(player, now)
+            if cooldown > 0:
+                return FoodResult(
+                    EatStatus.COOLDOWN, player, offer,
+                    buff=active_food_buff(player, now), cooldown_seconds=cooldown,
+                )
+        elif player.satiety >= 100:
+            return FoodResult(EatStatus.FULL, player, offer)
+        if player.gold < offer.price:
+            return FoodResult(EatStatus.NO_GOLD, player, offer)
+
+        hp_before = player.hp
+        player.gold -= offer.price
         player.satiety = 100
+        if offer.special and offer.stat:
+            player.food_buff_stat = offer.stat
+            player.food_buff_until = now + FOOD_BUFF_DURATION
+            player.food_cooldown_until = now + FOOD_COOLDOWN_DURATION
+        max_hp = await max_hp_for(session, player)
+        player.hp = max_hp
+        healed = max(0, max_hp - hp_before)
         await session.commit()
-        await publish_event('eat', vk_id, {'status': 'ok'})
-        return EatStatus.OK, player
+        buff = active_food_buff(player, now)
+        cooldown = food_cooldown_remaining(player, now)
+        await publish_event('eat', vk_id, {
+            'status': 'ok', 'food': offer.key, 'healed': healed,
+        })
+        return FoodResult(EatStatus.OK, player, offer, healed, buff, cooldown)
 
 
 async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
@@ -78,7 +132,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
             return TraumaStatus.NO_TRAUMA, player
         if await TraumaRepository().is_free_available(vk_id):
             player.trauma_count = 0
-            player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
+            player.hp = await max_hp_for(session, player)
             await session.commit()
             await TraumaRepository().mark_free_used(vk_id)
             await publish_event('remove_trauma', vk_id, {'status': 'free'})
@@ -87,7 +141,7 @@ async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:
             return TraumaStatus.NO_REPUTATION, player
         player.reputation -= 50
         player.trauma_count = 0
-        player.hp = combat.max_hp(player.endurance, 0, await passive_hp_bonus(session, player.id))
+        player.hp = await max_hp_for(session, player)
         await session.commit()
         await publish_event('remove_trauma', vk_id, {'status': 'paid'})
         return TraumaStatus.PAID, player
@@ -119,7 +173,7 @@ async def consume_item(session, player: Player, item_id: int, stat: str | None =
         return ConsumeResult(PotionStatus.NO_ITEM, 0, 0)
 
     effects = item.effects or {}
-    max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+    max_hp = await max_hp_for(session, player)
 
     if 'permanent_stat' in effects:
         if stat is None:

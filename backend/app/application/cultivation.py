@@ -9,13 +9,13 @@ CULTIVATION_SLOT = 'cultivation_technique'
 CULTIVATION_LEVEL_REQUIRED = 10
 TRAINING_STATS = ('strength', 'agility', 'endurance', 'concentration')
 
-# Цена всегда двойная: золото и репутация списываются одновременно.
-CULTIVATION_PRICES: dict[str, tuple[int, int]] = {
-    'cult_heavenly_blade': (3000, 500),
-    'cult_wind_shadow': (3000, 500),
-    'cult_immovable_rock': (3000, 500),
-    'cult_heart_flame': (3500, 600),
-    'cult_qi_circulation': (4000, 700),
+# Цена тройная: (золото, Ядра зверя, репутация) списываются одновременно.
+CULTIVATION_PRICES: dict[str, tuple[int, int, int]] = {
+    'cult_heavenly_blade': (15000, 1000, 5000),
+    'cult_wind_shadow': (15000, 1000, 5000),
+    'cult_immovable_rock': (15000, 1000, 5000),
+    'cult_heart_flame': (18000, 1200, 6000),
+    'cult_qi_circulation': (20000, 1500, 7000),
 }
 CULTIVATION_KEYS = tuple(CULTIVATION_PRICES)
 

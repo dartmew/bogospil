@@ -1,7 +1,7 @@
 import random
 
 from app.domain import game
-from app.application.combat_stats import passive_hp_bonus, to_combat_stats
+from app.application.combat_stats import max_hp_for, to_combat_stats
 from app.application.players import _get_or_create_player, get_or_create_player
 from app.application.statuses import ActionStatus, RestStatus
 from app.domain import combat
@@ -149,7 +149,7 @@ async def complete_rest(vk_id: int) -> Player | None:
         player = await repo.get_by_vk_id(vk_id)
         if player is None:
             return None
-        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+        max_hp = await max_hp_for(session, player)
         player.hp = max_hp
         await repo.save(player)
         await ActionRepository().clear(vk_id)
@@ -167,7 +167,7 @@ async def resurrect_player(vk_id: int) -> Player | None:
         player = await repo.get_by_vk_id(vk_id)
         if player is None or player.hp > 0:
             return None
-        max_hp = combat.max_hp(player.endurance, player.trauma_count, await passive_hp_bonus(session, player.id))
+        max_hp = await max_hp_for(session, player)
         player.hp = max(1, round(max_hp * 0.05))
         player.satiety = max(0, player.satiety - 30)
         await repo.save(player)
