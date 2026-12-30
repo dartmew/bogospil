@@ -22,6 +22,7 @@ class Player(Base):
     strength_purchases: Mapped[int] = mapped_column(Integer, default=0)
     agility_purchases: Mapped[int] = mapped_column(Integer, default=0)
     endurance_purchases: Mapped[int] = mapped_column(Integer, default=0)
+    concentration_purchases: Mapped[int] = mapped_column(Integer, default=0)
     luck: Mapped[int] = mapped_column(Integer, default=5)
     accuracy: Mapped[int] = mapped_column(Integer, default=5)
     concentration: Mapped[int] = mapped_column(Integer, default=5)
@@ -33,6 +34,7 @@ class Player(Base):
 
     hp: Mapped[int] = mapped_column(Integer, default=45)
     satiety: Mapped[int] = mapped_column(Integer, default=100)
+    ring_upgrades: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     food_buff_stat: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     food_buff_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     food_cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)

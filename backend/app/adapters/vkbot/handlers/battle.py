@@ -60,7 +60,14 @@ async def use_skill_button_handler(message: Message) -> None:
         await message.answer('Бой не начат.', keyboard=floor_keyboard(turn.player))
         return
 
-    log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
+    if skill.effects.get('ward_percent'):
+        log = (
+            f'🛡️ Навык «{turn.skill_name}»: земля укрывает тебя. '
+            f'Получаемый урон снижен на {int(skill.effects["ward_percent"])}% '
+            f'на {int(skill.effects.get("ward_turns", 1))} хода врага.'
+        )
+    else:
+        log = format_attack(turn.player_hit, 'Ты', f'Навык «{turn.skill_name}»', turn.monster.name)
     if turn.monster_hit is not None:
         log += '\n' + format_attack(turn.monster_hit, turn.monster.name, turn.monster_action_name, 'Ты')
     log += _passive_effect_log(turn)

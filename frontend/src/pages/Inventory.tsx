@@ -55,6 +55,7 @@ function errorText(error: unknown): string {
 export default function Inventory({ onChanged, playerLevel }: { onChanged: () => void; playerLevel: number }) {
   const [inventory, setInventory] = useState<InventoryItemOut[]>([]);
   const [equipment, setEquipment] = useState<EquipmentOut[]>([]);
+  const [capacity, setCapacity] = useState(10);
   const [skills, setSkills] = useState<SkillSlotOut[]>([]);
   const [catalog, setCatalog] = useState<SkillOut[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -94,6 +95,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
       const [inv, sk, cat] = await Promise.all([fetchInventory(), fetchSkills(), fetchSkillCatalog()]);
       setInventory(inv.inventory);
       setEquipment(inv.equipment);
+      setCapacity(inv.capacity);
       setSkills(sk.slots);
       setCatalog(cat.skills);
       setLoadError(null);
@@ -106,7 +108,12 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
 
   useEffect(() => {
     void load().finally(() => setLoaded(true));
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
       if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     };
   }, []);
@@ -475,7 +482,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
       <div className="character-workspace">
         <SpatialRing
           inventory={inventory}
-          capacity={10}
+          capacity={capacity}
           bookSlotType={bookSlotType}
           draggedItemId={draggedItemId}
           dropState={ringDropState}

@@ -104,7 +104,7 @@ export async function getVkUser(): Promise<VkUser | null> {
   }
 }
 
-export async function fetchInventory(): Promise<{ inventory: InventoryItemOut[]; equipment: EquipmentOut[] }> {
+export async function fetchInventory(): Promise<{ inventory: InventoryItemOut[]; equipment: EquipmentOut[]; capacity: number }> {
   const res = await fetch(withLaunch('/players/inventory'));
   if (!res.ok) throw new Error('Inventory not found');
   return res.json();

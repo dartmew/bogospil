@@ -123,6 +123,8 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
         raise ValueError(f'Неизвестный источник силы техники: {power}')
 
     base *= effects.get('power_mult', 1.0) * rng.uniform(0.85, 1.15)
+    if monster.burn_turns > 0 and effects.get('burn_bonus_percent'):
+        base *= 1 + float(effects['burn_bonus_percent']) / 100
     base *= outgoing_damage_multiplier(stats, skill=True, spell=(power == 'spell'), physical=(power != 'spell'))
     crit_chance = (
         combat.crit_chance(attacker.luck)
@@ -215,6 +217,14 @@ def action_delay(satiety: int) -> int:
     if satiety >= 1:
         return 25
     return 90
+
+
+BEAST_CORE_FLOOR_STEP = 10
+
+
+def beast_core_reward(floor: int) -> int:
+    '''Гарантированные Ядра зверя за победу: 1 плюс ещё 1 за каждые 10 этажей.'''
+    return 1 + max(0, floor) // BEAST_CORE_FLOOR_STEP
 
 
 LOOT_TABLES = {

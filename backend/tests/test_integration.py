@@ -1,9 +1,13 @@
 import asyncio
 import random
 from datetime import timedelta
+from types import SimpleNamespace
 
+import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.adapters.moderation.router import GrantItemIn, grant_item
 from app.application import combat, economy, pavilion, progression, shop, stances
 from app.application.alchemy import get_beast_core_count, smelt_beast_cores
 from app.application.combat import (
@@ -12,12 +16,17 @@ from app.application.combat import (
 from app.application.combat_stats import get_player_passive_bonuses, max_hp_for, to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_PRICES
 from app.application.food import FOOD_BY_KEY, active_food_buff, utc_now
+from app.application.skills import next_passive_slot_price
 from app.application.inventory import (
-    INVENTORY_CAPACITY, add_item_to_inventory, remove_item_from_inventory,
+    INVENTORY_CAPACITY, add_item_to_inventory, inventory_cells_used,
+    remove_item_from_inventory, ring_capacity,
 )
 from app.application.players import apply_death_penalty, get_or_create_player
 from app.application.training import TRAINING_BATTLE_CAP, award_training
-from app.application.statuses import EatStatus, PavilionStatus, PotionStatus, RestStatus, ShopStatus
+from app.application.statuses import (
+    BuyStatus, EatStatus, PavilionStatus, PotionStatus, RestStatus, RingUpgradeStatus,
+    ShopStatus, SkillSlotStatus,
+)
 from app.application.statuses import StanceStatus
 from app.adapters.vkbot.art import art_attachment
 from app.adapters.vkbot.handlers import movement as movement_handlers
@@ -161,7 +170,7 @@ def test_shop_offers_include_price_owned_and_sell_prices(db_ready):
         offers = await shop.get_shop_offers(TEST_VK_ID)
         assert len(offers) == 1
         assert offers[0].key == 'potion_hp'
-        assert offers[0].price == 15
+        assert offers[0].price == 150
         assert offers[0].owned == 2
 
         sell_offers = await shop.get_sell_offers(TEST_VK_ID)
@@ -178,15 +187,15 @@ def test_shop_buy_potion_success(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 100
+            stored.gold = 300
             await session.commit()
         potion_id = await _item_id('potion_hp')
 
         result = await shop.buy_item(TEST_VK_ID, potion_id)
 
         assert result.status == ShopStatus.OK
-        assert result.price == 15
-        assert result.player.gold == 85
+        assert result.price == 150
+        assert result.player.gold == 150
         assert (await _inventory(player.id))['potion_hp'] == 3
     run_test(scenario)
 
@@ -239,7 +248,7 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
         view = await pavilion.get_pavilion_view(TEST_VK_ID)
-        assert len(view.offers) == 15
+        assert len(view.offers) == 19
         assert {offer.category for offer in view.offers} == set(pavilion.TECHNIQUE_CATEGORIES)
         assert len([o for o in view.offers if o.category == 'general']) == 6
         assert all((offer.gold_price, offer.core_price) == (5000, 100)
@@ -248,7 +257,17 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
             offers = (await pavilion.get_pavilion_view(TEST_VK_ID, category)).offers
             assert all((offer.gold_price, offer.core_price) == (10000, 200) for offer in offers)
         mage = await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')
-        assert {offer.key for offer in mage.offers} == {'fireball', 'living_fire', 'smoke_trail'}
+        assert {offer.key for offer in mage.offers} == {
+            'fireball', 'ash_burst', 'flame_fan', 'living_fire', 'smoke_trail',
+        }
+        rogue = await pavilion.get_pavilion_view(TEST_VK_ID, 'rogue')
+        assert {offer.key for offer in rogue.offers} == {
+            'quick_stab', 'shadow_cut', 'weak_spot', 'shadow_reply',
+        }
+        tank = await pavilion.get_pavilion_view(TEST_VK_ID, 'tank')
+        assert {offer.key for offer in tank.offers} == {
+            'earth_weight', 'earth_cover', 'retaliation', 'stone_stamina',
+        }
         assert all(offer.gold_price > 0 and offer.core_price > 0 for offer in view.offers)
         assert next(offer for offer in view.offers if offer.key == 'power_strike').owned == 1
     run_test(scenario)
@@ -1095,7 +1114,7 @@ def test_tavern_simple_meal_restores_satiety_and_hp(db_ready):
         assert result.meal.name == 'Простое блюдо'
         assert result.healed == 40
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (85, 100, 45)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (80, 100, 45)
         assert fresh.food_buff_stat is None
         assert fresh.food_cooldown_until is None
 
@@ -1118,12 +1137,12 @@ def test_tavern_simple_meal_restores_satiety_and_hp(db_ready):
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
             stored.satiety = 50
-            stored.gold = 14
+            stored.gold = 19
             await session.commit()
         result = await economy.eat_food(TEST_VK_ID, 'simple_meal')
         assert result.status == EatStatus.NO_GOLD
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (14, 50, 10)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (19, 50, 10)
     run_test(scenario)
 
 
@@ -1148,7 +1167,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert 5390 <= result.buff.remaining_seconds <= 5400
         assert 5390 <= result.cooldown_seconds <= 5400
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.satiety, fresh.hp) == (850, 100, 45)
+        assert (fresh.gold, fresh.satiety, fresh.hp) == (700, 100, 45)
         assert fresh.food_buff_stat == 'strength'
         assert fresh.food_buff_until is not None
         assert fresh.food_cooldown_until is not None
@@ -1164,7 +1183,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         result = await economy.eat_food(TEST_VK_ID, 'quail_pot')
         assert result.status == EatStatus.COOLDOWN
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert fresh.gold == 850
+        assert fresh.gold == 700
 
         # Простое блюдо не входит в общий кулдаун и не снимает активный бафф.
         async with async_session() as session:
@@ -1178,7 +1197,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert result.status == EatStatus.OK
         assert result.healed == 35
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.hp, fresh.satiety) == (835, 45, 100)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (680, 45, 100)
         assert fresh.food_buff_stat == 'strength'
         assert fresh.food_buff_until == first_buff_until
         assert fresh.food_cooldown_until == first_cooldown_until
@@ -1188,7 +1207,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
             stored = (await session.execute(
                 select(Player).where(Player.vk_id == TEST_VK_ID)
             )).scalar_one()
-            stored.gold = 200
+            stored.gold = 400
             stored.hp = 1
             stored.satiety = 100
             stored.food_buff_stat = None
@@ -1199,7 +1218,7 @@ def test_special_meal_buff_global_cooldown_and_ordinary_food_allowed(db_ready):
         assert result.status == EatStatus.OK
         assert result.cooldown_seconds > 5300
         fresh = await get_or_create_player(TEST_VK_ID)
-        assert (fresh.gold, fresh.hp, fresh.satiety) == (50, 45, 100)
+        assert (fresh.gold, fresh.hp, fresh.satiety) == (100, 45, 100)
         assert fresh.food_buff_stat == 'concentration'
     run_test(scenario)
 
@@ -1301,4 +1320,454 @@ def test_food_buff_expiry_and_death_clear_buff_but_keep_cooldown(db_ready):
         assert view.cooldown_seconds > 5300
         result = await economy.eat_food(TEST_VK_ID, 'fried_tofu')
         assert result.status == EatStatus.COOLDOWN
+    run_test(scenario)
+
+
+def test_ring_upgrade_purchase_increases_capacity_and_doubles_price(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 4999
+            stored.ring_upgrades = 0
+            await session.commit()
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.NO_GOLD
+        assert (result.price, result.old_capacity, result.new_capacity) == (5000, 10, 10)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (4999, 0, 10)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 15000
+            await session.commit()
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.OK
+        assert (result.price, result.old_capacity, result.new_capacity) == (5000, 10, 16)
+        assert result.player.gold == 10000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.ring_upgrades, ring_capacity(fresh)) == (1, 16)
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.OK
+        assert (result.price, result.old_capacity, result.new_capacity) == (10000, 16, 22)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
+
+        result = await economy.buy_ring_upgrade(TEST_VK_ID)
+        assert result.status == RingUpgradeStatus.NO_GOLD
+        assert (result.price, result.old_capacity, result.new_capacity) == (20000, 22, 22)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.gold, fresh.ring_upgrades, ring_capacity(fresh)) == (0, 2, 22)
+    run_test(scenario)
+
+
+def test_ring_upgrades_raise_actual_item_capacity(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.ring_upgrades = 1
+            await session.commit()
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            assert ring_capacity(stored) == 16
+            existing = (await session.execute(
+                select(InventoryItem.item_id).where(InventoryItem.player_id == player.id)
+            )).scalars().all()
+            candidates = (await session.execute(
+                select(Item).where(
+                    Item.id.not_in(existing),
+                    Item.stackable.is_(False),
+                ).order_by(Item.id)
+            )).scalars().all()
+            while await inventory_cells_used(session, player.id) < 16:
+                item = candidates.pop(0)
+                assert await add_item_to_inventory(session, player.id, item) is True
+            assert await inventory_cells_used(session, player.id) == 16
+            blocker = candidates.pop(0)
+            assert await add_item_to_inventory(session, player.id, blocker) is False
+            await session.commit()
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.ring_upgrades = 2
+            await session.commit()
+        async with async_session() as session:
+            assert await add_item_to_inventory(session, player.id, blocker) is True
+            assert await inventory_cells_used(session, player.id) == 17
+            await session.commit()
+    run_test(scenario)
+
+
+def test_second_active_skill_slot_costs_25k_and_is_bought_once(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 24_999
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.NOT_ENOUGH_GOLD
+        assert (result.price, result.new_slot_index) == (25_000, None)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 24_999
+
+        async with async_session() as session:
+            active = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            passive = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'passive',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in active] == [0]
+            assert [slot.slot_index for slot in passive] == [0, 1]
+
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 25_000
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.OK
+        assert (result.price, result.new_slot_index) == (25_000, 1)
+        assert result.player.gold == 0
+        async with async_session() as session:
+            active = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in active] == [0, 1]
+            assert all(slot.skill_id is None for slot in active)
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 30_000
+            await session.commit()
+
+        result = await economy.buy_active_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.ACTIVE_SLOT_ALREADY_OPEN
+        assert result.price == 25_000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 30_000
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'active',
+                )
+            )).scalars().all()
+            assert len(rows) == 2
+    run_test(scenario)
+
+
+def test_passive_skill_slots_cost_25k_and_double_without_limit(db_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 175_000
+            await session.commit()
+
+        for expected_price, expected_index, expected_gold in [
+            (25_000, 2, 150_000),
+            (50_000, 3, 100_000),
+            (100_000, 4, 0),
+        ]:
+            result = await economy.buy_passive_skill_slot(TEST_VK_ID)
+            assert result.status == SkillSlotStatus.OK
+            assert (result.price, result.new_slot_index) == (expected_price, expected_index)
+            assert result.player.gold == expected_gold
+
+        async with async_session() as session:
+            passive = (await session.execute(
+                select(SkillSlot).where(
+                    SkillSlot.player_id == player.id,
+                    SkillSlot.slot_type == 'passive',
+                ).order_by(SkillSlot.slot_index)
+            )).scalars().all()
+            assert [slot.slot_index for slot in passive] == [0, 1, 2, 3, 4]
+            assert all(slot.skill_id is None for slot in passive)
+
+        result = await economy.buy_passive_skill_slot(TEST_VK_ID)
+        assert result.status == SkillSlotStatus.NOT_ENOUGH_GOLD
+        assert result.price == next_passive_slot_price(5) == 200_000
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert fresh.gold == 0
+        async with async_session() as session:
+            assert (await economy.get_guild_view(TEST_VK_ID)).active_slots == 1
+            assert (await economy.get_guild_view(TEST_VK_ID)).passive_slots == 5
+            assert (await economy.get_guild_view(TEST_VK_ID)).next_passive_slot_price == 200_000
+    run_test(scenario)
+
+
+def test_concentration_potion_costs_reputation_and_gold_with_scaling_prices(db_ready):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 50
+            stored.gold = 499
+            stored.concentration = 5
+            stored.concentration_purchases = 0
+            await session.commit()
+
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.NO_GOLD
+        assert (result.reputation_price, result.gold_price) == (50, 500)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (5, 0, 50, 499)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.gold = 500
+            await session.commit()
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.OK
+        player = result.player
+        assert (player.concentration, player.concentration_purchases, player.reputation, player.gold) == (6, 1, 0, 0)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 99
+            stored.gold = 1000
+            await session.commit()
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.NO_REPUTATION
+        assert (result.reputation_price, result.gold_price) == (100, 1000)
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (6, 1, 99, 1000)
+
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.reputation = 150
+            await session.commit()
+        result = await economy.buy_stat(TEST_VK_ID, 'concentration')
+        assert result.status == BuyStatus.OK
+        fresh = await get_or_create_player(TEST_VK_ID)
+        assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation, fresh.gold) == (7, 2, 50, 0)
+    run_test(scenario)
+
+
+def test_ash_burst_detonates_burning_but_not_on_a_miss(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.concentration = 100
+            skill = (await session.execute(select(Skill).where(Skill.key == 'ash_burst'))).scalar_one()
+            assert skill.effects['power_mult'] == 2.0
+            assert skill.effects['burn_bonus_percent'] == 40
+            assert skill.effects['consume_burn'] is True
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0, burn_turns=2, burn_damage=100,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+        turn = await use_skill(TEST_VK_ID, skill_id)
+        assert turn.player_hit.hit is True
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.hp == 5000 - turn.player_hit.damage
+        assert after_cast.burn_turns == 0
+        assert after_cast.burn_damage == 0
+        assert turn.burn_damage == 0
+
+        # Промах не детонирует горение: срабатывает только обычный тик.
+        await SkillCooldownRepository().clear(TEST_VK_ID)
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0, burn_turns=2, burn_damage=100,
+        ))
+        always_miss = SimpleNamespace(random=lambda: 0.999, uniform=lambda low, high: high)
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: always_miss)
+        missed = await use_skill(TEST_VK_ID, skill_id)
+        assert missed.player_hit.hit is False
+        after_miss = await BattleRepository().get(TEST_VK_ID)
+        assert after_miss.burn_turns == 1
+        assert after_miss.burn_damage == 100
+    run_test(scenario)
+
+
+def test_flame_fan_applies_two_ticks_of_twenty_percent_and_has_two_turn_cooldown(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.concentration = 100
+            skill = (await session.execute(select(Skill).where(Skill.key == 'flame_fan'))).scalar_one()
+            assert skill.effects['power_mult'] == 1.0
+            assert skill.effects['burn_percent'] == 18
+            assert skill.effects['burn_turns'] == 2
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+        turn = await use_skill(TEST_VK_ID, skill_id)
+        assert turn.player_hit.hit is True
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.burn_turns == 2
+        assert after_cast.burn_damage == max(1, round(turn.player_hit.damage * 18 / 100))
+        assert turn.burn_damage == 0
+        cds = await SkillCooldownRepository().get(TEST_VK_ID)
+        assert cds[str(skill_id)] == 2
+    run_test(scenario)
+
+
+def test_moderator_grant_item_quantity_validation():
+    assert GrantItemIn(item_key='potion_hp').quantity == 1
+    assert GrantItemIn(item_key='potion_hp', quantity=9999).quantity == 9999
+    for invalid in (0, -1, 10000):
+        with pytest.raises(ValidationError):
+            GrantItemIn(item_key='potion_hp', quantity=invalid)
+
+
+def test_moderator_grant_item_respects_requested_quantity(db_ready, redis_ready):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        result = await grant_item(TEST_VK_ID, GrantItemIn(item_key='herb_moonflower', quantity=5))
+        assert result == {'status': 'ok', 'item': 'herb_moonflower', 'quantity': 5}
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(InventoryItem, Item)
+                .join(Item, InventoryItem.item_id == Item.id)
+                .where(InventoryItem.player_id == player.id, Item.key == 'herb_moonflower')
+            )).all()
+            assert [(item.key, inv.quantity) for inv, item in rows] == [('herb_moonflower', 5)]
+
+        result = await grant_item(TEST_VK_ID, GrantItemIn(item_key='dagger_t1', quantity=2))
+        assert result == {'status': 'ok', 'item': 'dagger_t1', 'quantity': 2}
+        async with async_session() as session:
+            rows = (await session.execute(
+                select(InventoryItem, Item)
+                .join(Item, InventoryItem.item_id == Item.id)
+                .where(InventoryItem.player_id == player.id, Item.key == 'dagger_t1')
+            )).all()
+            assert len(rows) == 2
+            assert sorted(inv.quantity for inv, _ in rows) == [1, 1]
+    run_test(scenario)
+
+
+def test_victory_grants_scaled_beast_cores_and_reports_loot(
+    db_ready, redis_ready, monkeypatch,
+):
+    async def scenario():
+        await get_or_create_player(TEST_VK_ID)
+        monkeypatch.setattr(game_domain, 'roll_loot', lambda *args, **kwargs: None)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            monster = Combatant(
+                name='Тренировочная цель', hp=0, max_hp=1, damage=0,
+                accuracy=0, agility=0, armor=0, archetype_key='brute',
+            )
+            turn = None
+            for floor, expected_gain in ((1, 1), (9, 1), (10, 2), (19, 2), (20, 3)):
+                stored.current_floor = floor
+                before = await get_beast_core_count(TEST_VK_ID)
+                turn = await _victory(
+                    session, TEST_VK_ID, stored, monster, AttackResult(True, 1, False),
+                )
+                after = await get_beast_core_count(TEST_VK_ID)
+                assert after - before == expected_gain
+                assert game_domain.beast_core_reward(stored.current_floor) == expected_gain
+                if expected_gain == 1:
+                    assert turn.loot_name == 'Ядро зверя'
+                else:
+                    assert turn.loot_name == f'Ядро зверя ×{expected_gain}'
+
+        from app.adapters.vkbot.handlers.common import send_turn_result
+        message = FakeVkMessage()
+        await send_turn_result(message, turn, '⚔️ Победа')
+        assert '🎁 Добыча: Ядро зверя ×3.' in message.answers[0][0]
+    run_test(scenario)
+
+
+def test_earth_cover_reduces_two_enemy_hits_then_expires(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.endurance = 100
+            stored.hp = 500
+            skill = (await session.execute(select(Skill).where(Skill.key == 'earth_cover'))).scalar_one()
+            assert skill.effects == {'ward_percent': 40, 'ward_turns': 2, 'cooldown': 4}
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+
+        def fixed_hit(stats, monster, rng=None):
+            return AttackResult(True, 100, False), max(0, stats.hp - 100)
+
+        monkeypatch.setattr(game_domain, 'monster_attack', fixed_hit)
+        opened = await use_skill(TEST_VK_ID, skill_id)
+        assert opened.player_hit.hit is False
+        assert opened.monster.hp == 5000
+        assert opened.monster_hit.damage == 60
+        assert opened.player.hp == 440
+        state = BattleStateRepository()
+        assert await state.ward_damage_reduction(TEST_VK_ID) == 40
+
+        second_hit = await do_attack(TEST_VK_ID)
+        assert second_hit.monster_hit.damage == 60
+        assert second_hit.player.hp == 380
+        assert await state.ward_damage_reduction(TEST_VK_ID) == 0
+
+        third_hit = await do_attack(TEST_VK_ID)
+        assert third_hit.monster_hit.damage == 100
+        assert third_hit.player.hp == 280
     run_test(scenario)

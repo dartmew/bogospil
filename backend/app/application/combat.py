@@ -63,10 +63,15 @@ async def _monster_action_with_state(stats, monster: Combatant, vk_id: int) -> t
     state = BattleStateRepository()
     ability = game.monster_ability(monster)
     silenced = await state.silence_turns(vk_id) > 0
+    ward_percent = await state.ward_damage_reduction(vk_id)
     if ability is not None and monster.ability_cooldown <= 0 and not silenced:
         hit, new_hp = game.monster_attack(stats, monster)
         if hit.hit:
             hit = AttackResult(True, round(hit.damage * ability.damage_mult), hit.crit)
+            if ward_percent:
+                hit = AttackResult(
+                    True, max(1, round(hit.damage * (100 - ward_percent) / 100)), hit.crit,
+                )
             new_hp = max(0, stats.hp - hit.damage)
         monster.ability_cooldown = ability.cooldown
         return hit, new_hp, ability.name
@@ -76,6 +81,11 @@ async def _monster_action_with_state(stats, monster: Combatant, vk_id: int) -> t
     if await state.consume_guard_pending(vk_id):
         return AttackResult(hit=False, damage=0, crit=False, blocked=True), stats.hp, 'Атака'
     hit, new_hp = game.monster_attack(stats, monster)
+    if hit.hit and ward_percent:
+        hit = AttackResult(
+            True, max(1, round(hit.damage * (100 - ward_percent) / 100)), hit.crit,
+        )
+        new_hp = max(0, stats.hp - hit.damage)
     return hit, new_hp, 'Атака'
 
 
@@ -218,6 +228,12 @@ async def _victory(session, vk_id: int, player: Player, monster: Combatant,
     player.reputation += rep
     loot_names: list[str] = []
     loot_lost = False
+    core_name, core_lost = await _grant_loot(
+        session, player, 'beast_core', quantity=game.beast_core_reward(player.current_floor),
+    )
+    if core_name:
+        loot_names.append(core_name)
+    loot_lost = loot_lost or core_lost
     if monster.is_guardian:
         # Особый дроп Хранителя — Небесное ядро, всегда в дополнение к обычной награде.
         core_name, core_lost = await _grant_loot(session, player, game.GUARDIAN_BONUS_LOOT)
@@ -397,12 +413,21 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
         stats = await to_combat_stats(session, player)
         effects = skill.effects or {}
         was_burning = monster.burn_turns > 0
-        player_hit, new_monster_hp = game.player_skill_attack(stats, monster, skill.effects or {})
-        monster.hp = new_monster_hp
+        ward_percent = int(effects.get('ward_percent', 0))
+        ward_turns = int(effects.get('ward_turns', 0))
+        if ward_percent > 0 and ward_turns > 0:
+            await BattleStateRepository().set_ward(vk_id, ward_turns, ward_percent)
+            player_hit = AttackResult(False, 0, False)
+        else:
+            player_hit, new_monster_hp = game.player_skill_attack(stats, monster, effects)
+            monster.hp = new_monster_hp
         if player_hit.hit:
             training_stat = SKILL_TRAINING_STATS.get(effects.get('power', ''))
             if training_stat:
                 await award_training(session, player, vk_id, training_stat)
+            if effects.get('consume_burn') and monster.burn_turns > 0:
+                monster.burn_turns = 0
+                monster.burn_damage = 0
 
         cooldown = effects.get('cooldown', 0)
         if cooldown > 0:

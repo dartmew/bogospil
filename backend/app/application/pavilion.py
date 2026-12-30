@@ -28,17 +28,17 @@ TECHNIQUE_CATEGORIES = {
     'mage': PavilionCategory(
         'Путь пламени',
         'Заклинания растут от Концентрации, а горение усиливает связки.',
-        ('fireball', 'living_fire', 'smoke_trail'),
+        ('fireball', 'ash_burst', 'flame_fan', 'living_fire', 'smoke_trail'),
     ),
     'rogue': PavilionCategory(
         'Путь тени',
         'Урон от Ловкости, критические удары и ответ после уклонения.',
-        ('quick_stab', 'weak_spot', 'shadow_reply'),
+        ('quick_stab', 'shadow_cut', 'weak_spot', 'shadow_reply'),
     ),
     'tank': PavilionCategory(
         'Путь земли',
         'Урон от здоровья и брони, отражение удара и стойкость.',
-        ('earth_weight', 'retaliation', 'stone_stamina'),
+        ('earth_weight', 'earth_cover', 'retaliation', 'stone_stamina'),
     ),
 }
 

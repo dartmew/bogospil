@@ -24,6 +24,18 @@ class EatStatus(StrEnum):
 class BuyStatus(StrEnum):
     OK = 'ok'
     NO_REPUTATION = 'no_reputation'
+    NO_GOLD = 'no_gold'
+
+
+class RingUpgradeStatus(StrEnum):
+    OK = 'ok'
+    NO_GOLD = 'no_gold'
+
+
+class SkillSlotStatus(StrEnum):
+    OK = 'ok'
+    NOT_ENOUGH_GOLD = 'not_enough_gold'
+    ACTIVE_SLOT_ALREADY_OPEN = 'active_slot_already_open'
 
 
 class TraumaStatus(StrEnum):

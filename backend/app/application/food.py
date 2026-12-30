@@ -38,13 +38,13 @@ FOOD_OFFERS = (
     FoodOffer(
         key='simple_meal',
         name='Простое блюдо',
-        price=15,
+        price=20,
         description='Сытное трактирное блюдо. Восстанавливает сытость и здоровье до полного.',
     ),
     FoodOffer(
         key='bull_heart',
         name='Бычье сердце с гарниром',
-        price=150,
+        price=300,
         stat='strength',
         bonus=FOOD_BUFF_BONUS,
         description='Насыщает, лечит раны и на 90 минут даёт +3 к Силе.',
@@ -52,7 +52,7 @@ FOOD_OFFERS = (
     FoodOffer(
         key='quail_pot',
         name='Перепелка в горшочке',
-        price=150,
+        price=300,
         stat='agility',
         bonus=FOOD_BUFF_BONUS,
         description='Насыщает, лечит раны и на 90 минут даёт +3 к Ловкости.',
@@ -60,7 +60,7 @@ FOOD_OFFERS = (
     FoodOffer(
         key='bear_liver',
         name='Медвежья печень жареная',
-        price=150,
+        price=300,
         stat='endurance',
         bonus=FOOD_BUFF_BONUS,
         description='Насыщает, лечит раны и на 90 минут даёт +3 к Выносливости.',
@@ -68,7 +68,7 @@ FOOD_OFFERS = (
     FoodOffer(
         key='fried_tofu',
         name='Жареный тофу',
-        price=150,
+        price=300,
         stat='concentration',
         bonus=FOOD_BUFF_BONUS,
         description='Насыщает, лечит раны и на 90 минут даёт +3 к Концентрации.',

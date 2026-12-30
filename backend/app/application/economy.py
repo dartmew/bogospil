@@ -7,12 +7,20 @@ from app.application.food import (
     active_food_buff, food_cooldown_remaining, utc_now,
 )
 from app.application.players import _get_or_create_player
-from app.application.statuses import BuyStatus, EatStatus, PotionStatus, TraumaStatus
-from app.application.inventory import remove_item_from_inventory
+from app.application.statuses import (
+    BuyStatus, EatStatus, PotionStatus, RingUpgradeStatus, SkillSlotStatus, TraumaStatus,
+)
+from app.application.inventory import (
+    next_ring_upgrade_price, remove_item_from_inventory, ring_capacity,
+)
+from app.application.skills import (
+    ACTIVE_SKILL_SLOT_PRICE, PURCHASABLE_ACTIVE_SKILL_SLOTS, ensure_skill_slots,
+    next_passive_slot_index, next_passive_slot_price, skill_slot_counts,
+)
 from app.infrastructure.battle_state_repository import BattleStateRepository
 from app.infrastructure.db import async_session
 from app.infrastructure.events import publish_event
-from app.infrastructure.models import InventoryItem, Item, Player
+from app.infrastructure.models import InventoryItem, Item, Player, SkillSlot
 from app.infrastructure.repositories import PlayerRepository
 from app.infrastructure.trauma_repository import TraumaRepository
 
@@ -53,7 +61,46 @@ class FoodResult(NamedTuple):
     cooldown_seconds: int = 0
 
 
+class RingUpgradeResult(NamedTuple):
+    status: RingUpgradeStatus
+    player: Player
+    price: int
+    old_capacity: int
+    new_capacity: int
+
+
+class GuildView(NamedTuple):
+    player: Player
+    active_slots: int
+    passive_slots: int
+    next_passive_slot_price: int
+
+
+class SkillSlotPurchaseResult(NamedTuple):
+    status: SkillSlotStatus
+    player: Player
+    slot_type: str
+    price: int
+    new_slot_index: int | None = None
+
+
+class StatBuyResult(NamedTuple):
+    status: BuyStatus
+    player: Player
+    reputation_price: int
+    gold_price: int
+
+
 PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
+REPUTATION_STAT_FIELDS = ('strength', 'agility', 'endurance', 'concentration')
+STAT_POTION_REPUTATION_STEP = 50
+STAT_POTION_GOLD_MULTIPLIER = 10
+
+
+def stat_potion_prices(purchases: int) -> tuple[int, int]:
+    '''Цены следующего зелья: репутация 50 × n и золото в 10 раз больше.'''
+    reputation_price = (purchases + 1) * STAT_POTION_REPUTATION_STEP
+    return reputation_price, reputation_price * STAT_POTION_GOLD_MULTIPLIER
 
 
 async def get_tavern_view(vk_id: int) -> TavernView:
@@ -106,21 +153,106 @@ async def eat_food(vk_id: int, meal_key: str = 'simple_meal') -> FoodResult:
         return FoodResult(EatStatus.OK, player, offer, healed, buff, cooldown)
 
 
-async def buy_stat(vk_id: int, stat_field: str) -> tuple[BuyStatus, Player]:
-    '''Покупка +1 к первичной стате за репутацию. Цена растёт навсегда (счётчик покупок).
-    Возвращает (статус, player): BuyStatus.OK | NO_REPUTATION.'''
+async def buy_ring_upgrade(vk_id: int) -> RingUpgradeResult:
+    '''Расширить Пространственное кольцо на +6 ячеек за удваивающуюся цену.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        price = next_ring_upgrade_price(player)
+        old_capacity = ring_capacity(player)
+        if player.gold < price:
+            return RingUpgradeResult(
+                RingUpgradeStatus.NO_GOLD, player, price, old_capacity, old_capacity,
+            )
+        player.gold -= price
+        player.ring_upgrades += 1
+        new_capacity = ring_capacity(player)
+        await session.commit()
+        await publish_event('ring_upgrade', vk_id, {
+            'level': player.ring_upgrades, 'capacity': new_capacity, 'price': price,
+        })
+        return RingUpgradeResult(
+            RingUpgradeStatus.OK, player, price, old_capacity, new_capacity,
+        )
+
+
+async def get_guild_view(vk_id: int) -> GuildView:
+    '''Зал Секты: игрок, открытые слоты техник и цена следующего пассивного.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        active_slots, passive_slots = await skill_slot_counts(session, player.id)
+        return GuildView(player, active_slots, passive_slots, next_passive_slot_price(passive_slots))
+
+
+async def buy_active_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
+    '''Разово открыть второй активный слот за 25 000 золота. Третий не продаётся.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        active_slots, _ = await skill_slot_counts(session, player.id)
+        price = ACTIVE_SKILL_SLOT_PRICE
+        if active_slots >= PURCHASABLE_ACTIVE_SKILL_SLOTS:
+            return SkillSlotPurchaseResult(
+                SkillSlotStatus.ACTIVE_SLOT_ALREADY_OPEN, player, 'active', price,
+            )
+        if player.gold < price:
+            return SkillSlotPurchaseResult(SkillSlotStatus.NOT_ENOUGH_GOLD, player, 'active', price)
+        player.gold -= price
+        new_index = 1
+        session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=new_index))
+        await session.commit()
+        await publish_event('buy_skill_slot', vk_id, {
+            'slot_type': 'active', 'slot_index': new_index, 'price': price,
+        })
+        return SkillSlotPurchaseResult(
+            SkillSlotStatus.OK, player, 'active', price, new_index,
+        )
+
+
+async def buy_passive_skill_slot(vk_id: int) -> SkillSlotPurchaseResult:
+    '''Открыть следующий пассивный слот; цена 25 000 × 2^n, без верхнего лимита.'''
+    async with async_session() as session:
+        player = await _get_or_create_player(session, vk_id)
+        await ensure_skill_slots(session, player.id)
+        _, passive_slots = await skill_slot_counts(session, player.id)
+        price = next_passive_slot_price(passive_slots)
+        if player.gold < price:
+            return SkillSlotPurchaseResult(
+                SkillSlotStatus.NOT_ENOUGH_GOLD, player, 'passive', price,
+            )
+        player.gold -= price
+        new_index = await next_passive_slot_index(session, player.id)
+        session.add(SkillSlot(player_id=player.id, slot_type='passive', slot_index=new_index))
+        await session.commit()
+        await publish_event('buy_skill_slot', vk_id, {
+            'slot_type': 'passive', 'slot_index': new_index, 'price': price,
+        })
+        return SkillSlotPurchaseResult(
+            SkillSlotStatus.OK, player, 'passive', price, new_index,
+        )
+
+
+async def buy_stat(vk_id: int, stat_field: str) -> StatBuyResult:
+    '''Покупка +1 к стате за репутацию и золото. Обе цены растут навсегда (счётчик покупок).'''
+    if stat_field not in REPUTATION_STAT_FIELDS:
+        raise ValueError(f'Неизвестный стат для покупки за репутацию: {stat_field}')
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         purchases = getattr(player, stat_field + '_purchases')
-        price = (purchases + 1) * 50
-        if player.reputation < price:
-            return BuyStatus.NO_REPUTATION, player
-        player.reputation -= price
+        reputation_price, gold_price = stat_potion_prices(purchases)
+        if player.reputation < reputation_price:
+            return StatBuyResult(BuyStatus.NO_REPUTATION, player, reputation_price, gold_price)
+        if player.gold < gold_price:
+            return StatBuyResult(BuyStatus.NO_GOLD, player, reputation_price, gold_price)
+        player.reputation -= reputation_price
+        player.gold -= gold_price
         setattr(player, stat_field, getattr(player, stat_field) + 1)
         setattr(player, stat_field + '_purchases', purchases + 1)
         await session.commit()
-        await publish_event('buy_stat', vk_id, {'stat': stat_field})
-        return BuyStatus.OK, player
+        await publish_event('buy_stat', vk_id, {
+            'stat': stat_field, 'reputation_price': reputation_price, 'gold_price': gold_price,
+        })
+        return StatBuyResult(BuyStatus.OK, player, reputation_price, gold_price)
 
 
 async def remove_trauma(vk_id: int) -> tuple[TraumaStatus, Player]:

@@ -14,11 +14,11 @@ NOW = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
 
 def test_food_menu_has_five_approved_dishes():
     assert [(offer.name, offer.price) for offer in FOOD_OFFERS] == [
-        ('Простое блюдо', 15),
-        ('Бычье сердце с гарниром', 150),
-        ('Перепелка в горшочке', 150),
-        ('Медвежья печень жареная', 150),
-        ('Жареный тофу', 150),
+        ('Простое блюдо', 20),
+        ('Бычье сердце с гарниром', 300),
+        ('Перепелка в горшочке', 300),
+        ('Медвежья печень жареная', 300),
+        ('Жареный тофу', 300),
     ]
     assert FOOD_BY_KEY['simple_meal'].stat is None
     assert {key: FOOD_BY_KEY[key].stat for key in ('bull_heart', 'quail_pot', 'bear_liver', 'fried_tofu')} == {

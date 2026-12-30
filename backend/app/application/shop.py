@@ -10,7 +10,7 @@ from app.infrastructure.events import publish_event
 from app.infrastructure.models import InventoryItem, Item, Player
 
 
-SHOP_PRICES = {'potion_hp': 15}
+SHOP_PRICES = {'potion_hp': 150}
 RARITY_MULTIPLIER = {'common': 1, 'uncommon': 2, 'rare': 4, 'epic': 8, 'legendary': 16}
 
 
@@ -80,7 +80,7 @@ async def get_sell_offers(vk_id: int) -> list[SellOffer]:
 
 
 async def buy_item(vk_id: int, item_id: int) -> TradeResult:
-    '''Купить товар из Лавки торговца. При нехватке золота или полном рюкзаке золото не списывается.'''
+    '''Купить товар из Лавки торговца. При нехватке золота или заполненном кольце золото не списывается.'''
     async with async_session() as session:
         player = await _get_or_create_player(session, vk_id)
         item = (await session.execute(select(Item).where(Item.id == item_id))).scalar_one_or_none()

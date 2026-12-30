@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text
 
 from app.adapters.moderation.auth import require_moderator
@@ -195,7 +195,7 @@ async def content():
 
 class GrantItemIn(BaseModel):
     item_key: str
-    quantity: int = 1
+    quantity: int = Field(default=1, ge=1, le=9999)
 
 
 class GrantGoldIn(BaseModel):

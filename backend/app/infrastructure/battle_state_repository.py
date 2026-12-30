@@ -57,8 +57,30 @@ class BattleStateRepository:
         value = await self._get(vk_id, 'silence_turns')
         return int(value or 0)
 
+    async def set_ward(self, vk_id: int, turns: int, percent: int) -> None:
+        '''Включить снижение получаемого урона на несколько ходов врага.'''
+        await self._set(vk_id, 'ward_turns', str(max(1, turns)))
+        await self._set(vk_id, 'ward_percent', str(max(0, percent)))
+
+    async def ward_damage_reduction(self, vk_id: int) -> int:
+        turns = int(await self._get(vk_id, 'ward_turns') or 0)
+        if turns <= 0:
+            return 0
+        return int(await self._get(vk_id, 'ward_percent') or 0)
+
+    async def _tick_ward(self, vk_id: int) -> None:
+        raw = await self._get(vk_id, 'ward_turns')
+        if raw is None:
+            return
+        turns = int(raw)
+        if turns <= 1:
+            await self._delete(vk_id, 'ward_turns')
+            await self._delete(vk_id, 'ward_percent')
+        else:
+            await self._set(vk_id, 'ward_turns', str(turns - 1))
+
     async def finish_enemy_turn(self, vk_id: int) -> None:
-        '''После хода врага: новый небоевой слот и один шаг Оков Ци.'''
+        '''После хода врага: новый небоевой слот, шаг Оков Ци и тик защиты.'''
         await self.reset_turn(vk_id)
         turns = await self.silence_turns(vk_id)
         if turns > 0:
@@ -66,3 +88,4 @@ class BattleStateRepository:
                 await self._delete(vk_id, 'silence_turns')
             else:
                 await self.set_silence_turns(vk_id, turns - 1)
+        await self._tick_ward(vk_id)
