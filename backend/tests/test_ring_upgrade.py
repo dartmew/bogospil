@@ -71,6 +71,12 @@ def test_skill_slots_screen_shows_both_purchases_and_hides_active_when_opened():
     assert labels == ['Добавить пассивный слот', 'Назад в Зал Секты']
 
 
+def test_skill_slots_back_button_returns_to_guild():
+    labels = [button['action']['label'] for row in json.loads(skill_slots_keyboard(True))['buttons'] for button in row]
+    assert 'Назад в Зал Секты' in labels
+    assert 'Назад в Зал Секты' in city.GUILD_MENU_TEXTS
+
+
 def test_alchemy_hall_contains_four_stat_potions_and_core_smelting():
     player = SimpleNamespace(
         reputation=300, strength_purchases=0, agility_purchases=0,

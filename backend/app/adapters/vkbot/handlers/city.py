@@ -575,7 +575,10 @@ def _skill_slots_text(view: economy.GuildView) -> str:
     )
 
 
-@bot.on.message(text=['Зал Секты', 'Гильдия'])
+GUILD_MENU_TEXTS = ['Зал Секты', 'Гильдия', 'Назад в Зал Секты']
+
+
+@bot.on.message(text=GUILD_MENU_TEXTS)
 async def guild_handler(message: Message) -> None:
     if await blocked(message):
         return
