@@ -1,6 +1,7 @@
 import asyncio
 import random
 from datetime import timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -244,7 +245,7 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
     async def scenario():
         await get_or_create_player(TEST_VK_ID)
         view = await pavilion.get_pavilion_view(TEST_VK_ID)
-        assert len(view.offers) == 15
+        assert len(view.offers) == 17
         assert {offer.category for offer in view.offers} == set(pavilion.TECHNIQUE_CATEGORIES)
         assert len([o for o in view.offers if o.category == 'general']) == 6
         assert all((offer.gold_price, offer.core_price) == (5000, 100)
@@ -253,7 +254,9 @@ def test_pavilion_view_has_all_books_in_four_paths(db_ready):
             offers = (await pavilion.get_pavilion_view(TEST_VK_ID, category)).offers
             assert all((offer.gold_price, offer.core_price) == (10000, 200) for offer in offers)
         mage = await pavilion.get_pavilion_view(TEST_VK_ID, 'mage')
-        assert {offer.key for offer in mage.offers} == {'fireball', 'living_fire', 'smoke_trail'}
+        assert {offer.key for offer in mage.offers} == {
+            'fireball', 'ash_burst', 'flame_fan', 'living_fire', 'smoke_trail',
+        }
         assert all(offer.gold_price > 0 and offer.core_price > 0 for offer in view.offers)
         assert next(offer for offer in view.offers if offer.key == 'power_strike').owned == 1
     run_test(scenario)
@@ -1551,4 +1554,79 @@ def test_concentration_potion_is_bought_for_reputation_with_scaling_price(db_rea
         assert status == BuyStatus.OK
         fresh = await get_or_create_player(TEST_VK_ID)
         assert (fresh.concentration, fresh.concentration_purchases, fresh.reputation) == (7, 2, 50)
+    run_test(scenario)
+
+
+def test_ash_burst_detonates_burning_but_not_on_a_miss(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.concentration = 100
+            skill = (await session.execute(select(Skill).where(Skill.key == 'ash_burst'))).scalar_one()
+            assert skill.effects['burn_bonus_percent'] == 50
+            assert skill.effects['consume_burn'] is True
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0, burn_turns=2, burn_damage=100,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+        turn = await use_skill(TEST_VK_ID, skill_id)
+        assert turn.player_hit.hit is True
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.hp == 5000 - turn.player_hit.damage
+        assert after_cast.burn_turns == 0
+        assert after_cast.burn_damage == 0
+        assert turn.burn_damage == 0
+
+        # Промах не детонирует горение: срабатывает только обычный тик.
+        await SkillCooldownRepository().clear(TEST_VK_ID)
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0, burn_turns=2, burn_damage=100,
+        ))
+        always_miss = SimpleNamespace(random=lambda: 0.999, uniform=lambda low, high: high)
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: always_miss)
+        missed = await use_skill(TEST_VK_ID, skill_id)
+        assert missed.player_hit.hit is False
+        after_miss = await BattleRepository().get(TEST_VK_ID)
+        assert after_miss.burn_turns == 1
+        assert after_miss.burn_damage == 100
+    run_test(scenario)
+
+
+def test_flame_fan_applies_two_ticks_of_twenty_percent_and_has_two_turn_cooldown(db_ready, redis_ready, monkeypatch):
+    async def scenario():
+        player = await get_or_create_player(TEST_VK_ID)
+        async with async_session() as session:
+            stored = (await session.execute(
+                select(Player).where(Player.vk_id == TEST_VK_ID)
+            )).scalar_one()
+            stored.concentration = 100
+            skill = (await session.execute(select(Skill).where(Skill.key == 'flame_fan'))).scalar_one()
+            assert skill.effects['burn_percent'] == 20
+            assert skill.effects['burn_turns'] == 2
+            session.add(SkillSlot(player_id=player.id, slot_type='active', slot_index=0, skill_id=skill.id))
+            await session.commit()
+            skill_id = skill.id
+        await BattleRepository().save(TEST_VK_ID, Combatant(
+            name='Тренировочная цель', hp=5000, max_hp=5000, damage=0,
+            accuracy=0, agility=0, armor=0, luck=0,
+        ))
+        real_random = random.Random
+        monkeypatch.setattr(game_domain.random, 'Random', lambda: real_random(7))
+        turn = await use_skill(TEST_VK_ID, skill_id)
+        assert turn.player_hit.hit is True
+        after_cast = await BattleRepository().get(TEST_VK_ID)
+        assert after_cast.burn_turns == 2
+        assert after_cast.burn_damage == max(1, round(turn.player_hit.damage * 20 / 100))
+        assert turn.burn_damage == 0
+        cds = await SkillCooldownRepository().get(TEST_VK_ID)
+        assert cds[str(skill_id)] == 2
     run_test(scenario)

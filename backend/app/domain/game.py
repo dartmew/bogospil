@@ -123,6 +123,8 @@ def player_skill_attack(stats: PlayerStats, monster: Combatant, effects: dict,
         raise ValueError(f'Неизвестный источник силы техники: {power}')
 
     base *= effects.get('power_mult', 1.0) * rng.uniform(0.85, 1.15)
+    if monster.burn_turns > 0 and effects.get('burn_bonus_percent'):
+        base *= 1 + float(effects['burn_bonus_percent']) / 100
     base *= outgoing_damage_multiplier(stats, skill=True, spell=(power == 'spell'), physical=(power != 'spell'))
     crit_chance = (
         combat.crit_chance(attacker.luck)

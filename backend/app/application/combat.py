@@ -403,6 +403,9 @@ async def use_skill(vk_id: int, skill_id: int) -> BattleTurn:
             training_stat = SKILL_TRAINING_STATS.get(effects.get('power', ''))
             if training_stat:
                 await award_training(session, player, vk_id, training_stat)
+            if effects.get('consume_burn') and monster.burn_turns > 0:
+                monster.burn_turns = 0
+                monster.burn_damage = 0
 
         cooldown = effects.get('cooldown', 0)
         if cooldown > 0:

@@ -28,7 +28,7 @@ TECHNIQUE_CATEGORIES = {
     'mage': PavilionCategory(
         'Путь пламени',
         'Заклинания растут от Концентрации, а горение усиливает связки.',
-        ('fireball', 'living_fire', 'smoke_trail'),
+        ('fireball', 'ash_burst', 'flame_fan', 'living_fire', 'smoke_trail'),
     ),
     'rogue': PavilionCategory(
         'Путь тени',

@@ -101,6 +101,15 @@ def test_living_fire_boosts_spell_on_burning_target():
     assert result.damage == 50    # 28 × 1.2 × 1.5
 
 
+def test_ash_burst_gets_bonus_against_burning_target():
+    stats = make_stats(concentration=10)
+    effects = {'power': 'spell', 'power_mult': 2.2, 'burn_bonus_percent': 50}
+    plain = skill_damage(stats, make_monster(), effects)
+    burning = skill_damage(stats, make_monster(burn_turns=2, burn_damage=5), effects)
+    assert plain.damage == 62
+    assert burning.damage == 92    # 28 × 2.2 × 1.5
+
+
 def test_burn_ticks_then_clears():
     monster = make_monster(hp=40, burn_turns=2, burn_damage=7)
     assert game.tick_burn(monster) == 7

@@ -73,6 +73,8 @@ def test_skill_names_are_mapped():
         'power_strike': 'Мощный удар',
         'crosswind': 'Косой ветер',
         'fireball': 'Пламя меридианов',
+        'ash_burst': 'Пепельный взрыв',
+        'flame_fan': 'Огненный веер',
         'quick_stab': 'Удар из тени',
         'earth_weight': 'Тяжесть земли',
         'toughness': 'Закалка тела',
@@ -86,7 +88,7 @@ def test_skill_names_are_mapped():
         'retaliation': 'Ответная тяжесть',
         'stone_stamina': 'Каменная стойкость',
     }
-    assert sum(s['slot_type'] == 'active' for s in seed.SKILLS) == 5
+    assert sum(s['slot_type'] == 'active' for s in seed.SKILLS) == 7
     assert sum(s['slot_type'] == 'passive' for s in seed.SKILLS) == 10
 
 
