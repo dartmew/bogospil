@@ -21,10 +21,12 @@ from app.infrastructure import models  # noqa: F401 — импорт ради р
 
 config = context.config
 
-# URL собираем из .env — пароль не хранится в коде/ini
+# URL собираем из окружения; в контейнере хост/порт БД приходят из compose.
+DB_HOST = os.getenv('POSTGRES_HOST', 'localhost')
+DB_PORT = os.getenv('POSTGRES_PORT', '5433')
 DB_URL = (
     f"postgresql+asyncpg://{os.getenv('POSTGRES_USER', 'bogospil')}:"
-    f"{quote_plus(os.getenv('POSTGRES_PASSWORD', ''))}@localhost:5433/"
+    f"{quote_plus(os.getenv('POSTGRES_PASSWORD', ''))}@{DB_HOST}:{DB_PORT}/"
     f"{os.getenv('POSTGRES_DB', 'bogospil')}"
 )
 

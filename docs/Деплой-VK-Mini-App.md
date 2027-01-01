@@ -1,129 +1,204 @@
-# Деплой VK Mini App
+# Деплой VK Mini App на Ubuntu VPS
 
-Чек-лист для выкладывания Mini App на публичный HTTPS-домен и запуска в VK.
+Целевой сервер: Ubuntu с Docker Engine и доступом в интернет, например Timeweb VPS.
+На сервере не нужны Node.js/Python/Caddy — всё собирается и запускается в Docker Compose.
 
 ## Схема
 
-После сборки фронтенд — это статические файлы `frontend/dist`. Браузер открывает их по
-адресу `https://game.example.ru/`. Эти же страницы делают запросы к относительным путям
-`/players/...` (так устроен `frontend/src/api.ts`).
-
-В dev-режиме запросы `/players` перехватывает Vite и перенаправляет на FastAPI :8000.
-На сервере Vite нет, поэтому ту же роль выполняет Caddy (или nginx):
-
 ```text
-Браузер → https://game.example.ru/            → статика frontend/dist
-Браузер → https://game.example.ru/players/... → Caddy → FastAPI 127.0.0.1:8000
+Интернет / VK Mini App
+        │  HTTPS :443, HTTP :80 (редирект на HTTPS)
+        ▼
+   caddy (Caddy, автоматический Let's Encrypt)
+        │  reverse_proxy app:8000
+        ▼
+   app ─ FastAPI (/players, /health) + статика frontend/dist + VK-бот
+        ├── postgres:5432 (внутренняя сеть Docker)
+        └── redis:6379    (внутренняя сеть Docker)
 ```
 
-Это называется **обратным проксированием**. Оно сохраняет путь и query-параметры
-(`vk_user_id`, `sign` и остальные) при передаче в FastAPI. Фронтенд и API находятся на
-одном источнике, поэтому CORS не нужен.
+Наружу открываются только 80 и 443. `app`, `postgres` и `redis` не публикуют порты на хост.
+Caddy проксирует весь домен на `app:8000`; FastAPI сам отдаёт собранный React-файл на `/`
+и API на `/players`. Поэтому фронтенд и API находятся на одном источнике, а CORS не нужен.
 
-## Где взять домен
+## 1. Домен и DNS
 
-Домен — это имя сайта, а не отдельная программа. Варианты:
+Нужен домен или поддомен, например `game.example.ru`. В DNS добавь **A-запись** на публичный
+IPv4 VPS. Если есть IPv6 — при желании AAAA-запись.
 
-1. **Поддомен уже имеющегося домена** — самый простой вариант. Например, если есть
-   `example.ru`, можно создать `game.example.ru` в DNS-панели и поставить A-запись на
-   публичный IPv4 сервера Timeweb. Покупать новый домен не нужно.
-2. **Купить домен** в Timeweb или у другого регистратора. Подойдёт `.ru`, `.com` или
-   другая зона. Ориентир по стоимости — сотни рублей в год, точная цена зависит от зоны
-   и акций регистратора. После покупки добавить A-запись на IP VPS.
-3. **Временный адрес для теста** — DuckDNS, nip.io или sslip.io. Он бесплатный и годится
-   для черновика, но для VK-приложения лучше собственный домен с постоянным адресом.
-
-Публичный IPv4 VPS смотри в панели Timeweb (обычно в карточке сервера / сети). Если у VPS
-есть IPv6 и домен хочет его использовать, нужна отдельная AAAA-запись.
-
-Сертификат HTTPS отдельно покупать не обязательно: Caddy автоматически получит
-бесплатный сертификат Let's Encrypt, если домен уже указывает на VPS и открыты порты 80/443.
-
-## Что нужно на VPS
-
-- Node.js и npm для сборки фронтенда (или собери `npm run build` локально и загрузи `dist`).
-- Python/venv для backend.
-- PostgreSQL и Redis из `docker compose`.
-- Caddy или nginx как reverse proxy и раздатчик статики.
-
-Укажи в VPS firewall входящие 80 и 443. Порт 8000 не нужно открывать наружу: FastAPI
-должен слушать только `127.0.0.1:8000`, а внешние запросы к `/players` будет принимать Caddy.
-Порты PostgreSQL (5433) и Redis (6379) тоже не открывай в интернет.
-
-## Пример Caddyfile
-
-Установи Caddy (инструкция для твоей ОС — на caddyserver.com/docs/install), затем создай
-`/etc/caddy/Caddyfile` примерно такого вида:
-
-```caddyfile
-game.example.ru {
-    encode zstd gzip
-
-    handle /players* {
-        reverse_proxy 127.0.0.1:8000
-    }
-
-    handle {
-        root * /opt/bogospil/frontend/dist
-        try_files {path} /index.html
-        file_server
-    }
-}
-```
-
-Замени `game.example.ru` на свой домен, а путь к `dist` — на фактический путь на VPS.
-После изменения:
+Проверка с ноутбука:
 
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+nslookup game.example.ru
 ```
 
-Caddy сам выпустит сертификат и будет перенаправлять HTTP на HTTPS.
+В ответе должен быть IP сервера. Сертификат HTTPS отдельно покупать не нужно: Caddy выпустит
+бесплатный сертификат Let's Encrypt автоматически после первого запуска.
 
-## Backend и переменные окружения
+## 2. Установка Docker на Ubuntu
 
-На VPS в `.env` должны быть заданы боевые значения:
+Официальная инструкция: <https://docs.docker.com/engine/install/ubuntu/>.
+После установки Docker Engine и плагина Compose проверь:
+
+```bash
+docker --version
+docker compose version
+```
+
+Пользователя можно добавить в группу `docker`, чтобы не писать `sudo` перед каждой командой:
+
+```bash
+sudo usermod -aG docker "$USER"
+# перелогиниться по SSH после этого
+```
+
+## 3. Код на сервере
+
+```bash
+sudo mkdir -p /opt/bogospil
+sudo chown "$USER":"$USER" /opt/bogospil
+git clone <URL-репозитория> /opt/bogospil
+cd /opt/bogospil
+```
+
+Если сервер уже используется — обнови код через `git pull` и переходи в `/opt/bogospil`.
+Нужна ветка `main` с актуальными изменениями.
+
+## 4. Файл `.env`
+
+Создай `.env` из примера:
+
+```bash
+cd /opt/bogospil
+cp .env.example .env
+nano .env
+```
+
+Заполни:
 
 ```dotenv
-VK_TOKEN=...
-VK_CLIENT_SECRET=...
-MODERATOR_TOKEN=...
-POSTGRES_PASSWORD=...
+DOMAIN=game.example.ru
+POSTGRES_USER=bogospil
+POSTGRES_PASSWORD=длинный_случайный_пароль_без_символа_dollar
+POSTGRES_DB=bogospil
+VK_TOKEN=токен_сообщества
+VK_CLIENT_SECRET=защищённый_ключ_Mini_App_из_настроек_VK
+MODERATOR_TOKEN=длинный_случайный_токен_панели_модератора
 ```
 
-`VK_CLIENT_SECRET` — это секрет Mini App из настроек VK-приложения. Если он пустой,
-backend работает в dev-режиме и доверяет любому `vk_user_id` из URL. В продакшене
-оставлять его пустым нельзя.
+- `DOMAIN` — ровно тот домен, A-запись которого указывает на VPS.
+- `VK_CLIENT_SECRET` должен быть **не пустым**. С пустым секретом backend работает в dev-режиме
+  и доверяет любому `vk_user_id` из URL.
+- `VK_TOKEN` нужен для работы VK-бота.
+- Не коммить `.env` и не пересылай его в чат.
 
-Backend поднимается, например, через systemd:
+`POSTGRES_HOST`, `POSTGRES_PORT` и `REDIS_URL` для контейнеров задаёт `docker-compose.prod.yml`;
+локальный `.env` для разработки менять не нужно.
+
+## 5. Запуск одной командой
 
 ```bash
-cd /opt/bogospil/backend
-source .venv/bin/activate
-alembic upgrade head
-python -m app.seed
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+cd /opt/bogospil
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Seed нужен при выкатке новых книг/навыков. Для обычного обновления кода без новых данных
-его можно не запускать; миграции нужны только при наличии новых файлов Alembic.
+Что произойдёт:
 
-## Проверка перед регистрацией в VK
+1. Docker соберёт фронтенд (`npm ci && npm run build`) в первом stage.
+2. Соберёт Python-образ с FastAPI, VK-ботом, Alembic и `seed`.
+3. Поднимет PostgreSQL и Redis и дождётся их healthcheck.
+4. `app` выполнит `alembic upgrade head`, затем идемпотентный `python -m app.seed`.
+5. `app` запустит FastAPI на внутреннем :8000 и VK-бота.
+6. Caddy дождётся healthcheck приложения, получит HTTPS-сертификат и начнёт проксировать трафик.
 
-1. `https://game.example.ru/` открывает Mini App в обычном браузере.
-2. Без `VK_CLIENT_SECRET` сервер не считается готовым к VK-запуску.
-3. С заданным `VK_CLIENT_SECRET` запрос
-   `https://game.example.ru/players?vk_user_id=123` без подписи должен вернуть **401
-   Invalid sign**. Это подтверждает, что dev-режим закрыт.
-4. В VK-кабинете приложения укажи публичный HTTPS-адрес.
-5. Запусти приложение на своём VK-аккаунте: фронтенд сам вызовет `VKWebAppInit` и
-   передаст query-параметры запуска VK в запросы `/players`.
+Первая сборка может занять несколько минут (скачивание образов и pip/npm-пакетов).
+
+Проверка:
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f app
+```
+
+В логах должны быть миграции, `Seed завершён`, запуск Uvicorn и запуск VK-бота.
+В `ps` сервисы должны быть `Up`/`healthy`; `app`, `postgres` и `redis` — без опубликованных
+портов наружу, `caddy` — с `0.0.0.0:80` и `0.0.0.0:443`.
+
+## 6. Фаервол Timeweb / Ubuntu
+
+В панели VPS и/или в UFW разреши входящие **22/tcp** (SSH), **80/tcp**, **443/tcp**.
+Не открывай 8000, 5432, 5433, 6379, 8001 наружу.
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+sudo ufw status
+```
+
+## 7. Проверка приложения
+
+С ноутбука:
+
+```bash
+curl -I https://game.example.ru/
+curl https://game.example.ru/health
+```
+
+Корень должен вернуть HTML Mini App (`200 OK`), `/health` — `{"status":"ok"}`.
+
+Проверка, что подпись VK включена (dev-режим закрыт):
+
+```bash
+curl -i "https://game.example.ru/players?vk_user_id=123456"
+```
+
+Ожидается **401 Invalid sign**. Если вместо этого пришёл ответ с данными игрока или 401
+«Missing vk_user_id», значит `VK_CLIENT_SECRET` пустой/неверный — исправь `.env` и выполни
+`docker compose -f docker-compose.prod.yml up -d`.
+
+Важно: с включённым секретом локальная ссылка `?vk_user_id=...` без подписи VK больше не
+подходит для входа в продовый Mini App — это ожидаемо. Для локальной разработки используй
+dev-режим на ноутбуке с пустым `VK_CLIENT_SECRET`.
+
+## 8. Регистрация Mini App в VK
+
+1. Создай Mini App в кабинете сообщества VK и привяжи его к сообществу.
+2. В настройках приложения укажи публичный HTTPS-адрес: `https://game.example.ru/`.
+3. Скопируй защищённый ключ приложения в `VK_CLIENT_SECRET` на сервере.
+4. Добавь себя в тестировщики/администраторы.
+5. Запусти приложение по ссылке `https://vk.com/app<APP_ID>`.
+
+Фронтенд сам вызывает `VKWebAppInit` при старте и передаёт query-параметры запуска VK
+(`vk_user_id`, `sign`, ...) в запросы `/players`. Без корректного `VK_CLIENT_SECRET` на сервере
+подписанные запросы будут отклоняться.
+
+## Обновление после изменений кода
+
+```bash
+cd /opt/bogospil
+git pull
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+При старте обновлённый контейнер сам выполнит миграции и seed. Данные PostgreSQL и сертификаты
+Caddy хранятся в именованных Docker volumes и пересборкой не затираются.
+
+## Резервная копия БД
+
+Перед обновлениями можно делать дамп:
+
+```bash
+cd /opt/bogospil
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  pg_dump -U bogospil bogospil > backup-$(date +%F).sql
+```
 
 ## Безопасность
 
-- Не публикуй панель модератора на этом же домене без отдельной авторизации.
-  Она слушает свой порт 8001 и должна оставаться на localhost / за VPN.
-- Не коммить `.env` с `VK_TOKEN`, `VK_CLIENT_SECRET`, `MODERATOR_TOKEN` и паролями.
-- Не публикуй dev-режим с пустым `VK_CLIENT_SECRET`: подмена `?vk_user_id=...` позволит
-  действовать от имени другого игрока.
+- Панель модератора (`app.adapters.moderation.app:app`, порт 8001) в этот Compose не входит.
+  Не публикуй её на том же домене без отдельной защиты; при необходимости запускай только на
+  localhost и ходи через SSH-туннель.
+- Не публикуй dev-режим с пустым `VK_CLIENT_SECRET`.
+- Не коммить `.env` с токенами и паролями.
