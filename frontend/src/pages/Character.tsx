@@ -33,10 +33,13 @@ export default function Character({ player }: { player: Player | null }) {
     getVkUser().then(setUser);
   }, []);
 
+  const foodBuffExpiresAt = player?.food_buff?.expires_at ?? null;
+
   useEffect(() => {
+    if (!foodBuffExpiresAt) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [foodBuffExpiresAt]);
 
   if (!player) return <Spinner size="l" style={{ margin: '40px auto' }} />;
 

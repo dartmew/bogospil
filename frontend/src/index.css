@@ -27,7 +27,7 @@ body,
 
 body {
   background:
-    radial-gradient(1200px 680px at 50% -8%, #102e3b 0%, #081622 45%, #040d15 100%) fixed;
+    radial-gradient(1200px 680px at 50% -8%, #102e3b 0%, #081622 45%, #040d15 100%);
   color: var(--ink-text);
 }
 
@@ -74,7 +74,6 @@ body {
 
 .character-summary {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   margin: 4px 16px 16px;
   padding: 20px 22px 17px;
@@ -83,16 +82,6 @@ body {
   border-radius: 22px;
   background: var(--ink-surface);
   box-shadow: var(--ink-shadow);
-}
-
-.character-summary::before {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  z-index: -1;
-  border: 1px solid var(--ink-inner);
-  border-radius: 16px;
-  pointer-events: none;
 }
 
 .character-summary__profile {
@@ -168,7 +157,6 @@ body {
   grid-area: icon;
   font-size: 13px;
   line-height: 1;
-  filter: saturate(0.8);
 }
 
 .currency-chip strong {
@@ -220,7 +208,6 @@ body {
   grid-area: icon;
   font-size: 14px;
   line-height: 1;
-  filter: saturate(0.74);
 }
 
 .character-stat__label {
@@ -274,7 +261,6 @@ body {
 .character-food-buff__icon {
   font-size: 17px;
   line-height: 1;
-  filter: saturate(0.82);
 }
 
 .character-food-buff__dish {
@@ -305,7 +291,6 @@ body {
 
 .ring-panel {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   box-sizing: border-box;
   min-width: 0;
@@ -316,16 +301,6 @@ body {
   background: var(--ink-surface);
   box-shadow: var(--ink-shadow);
   transition: box-shadow 0.16s ease;
-}
-
-.ring-panel::after {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  z-index: -1;
-  border: 1px solid var(--ink-inner);
-  border-radius: 16px;
-  pointer-events: none;
 }
 
 .ring-panel.is-drop-valid {
@@ -347,7 +322,6 @@ body {
   flex: 0 0 58px;
   width: 58px;
   height: 58px;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.38));
 }
 
 .ring-title {
@@ -446,7 +420,6 @@ body {
   width: 100% !important;
   height: 100% !important;
   object-fit: contain;
-  filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.4));
 }
 
 .ring-cell__qty {
@@ -476,7 +449,6 @@ body {
 
 .doll-panel {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   box-sizing: border-box;
   min-width: 0;
@@ -486,16 +458,6 @@ body {
   border-radius: 22px;
   background: var(--ink-surface);
   box-shadow: var(--ink-shadow);
-}
-
-.doll-panel::before {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  z-index: 3;
-  border: 1px solid var(--ink-inner);
-  border-radius: 16px;
-  pointer-events: none;
 }
 
 .doll-head {
@@ -540,7 +502,6 @@ body {
   aspect-ratio: 400 / 600;
   margin: 4px auto 0;
   overflow: hidden;
-  isolation: isolate;
   border: 1px solid rgba(190, 218, 199, 0.14);
   border-radius: 18px;
   background: #0a1d28;
@@ -558,21 +519,13 @@ body {
   user-select: none;
 }
 
-.doll-stage::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(ellipse at 50% 43%, rgba(4, 16, 24, 0.12), rgba(4, 16, 24, 0.27) 55%, rgba(4, 16, 24, 0.7));
-  pointer-events: none;
-}
-
 .doll-art {
   position: relative;
   z-index: 2;
   display: block;
   width: 100%;
   height: 100%;
+  background: radial-gradient(ellipse at 50% 43%, rgba(4, 16, 24, 0.12), rgba(4, 16, 24, 0.27) 55%, rgba(4, 16, 24, 0.7));
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
@@ -591,14 +544,13 @@ body {
   color: #afd3c8;
   border: 1.5px solid rgba(173, 221, 202, 0.38);
   border-radius: 15px;
-  background: rgba(5, 18, 26, 0.76);
+  background: rgba(5, 18, 26, 0.86);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(235, 255, 244, 0.07);
   cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  backdrop-filter: blur(2px);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
 }
 
@@ -665,7 +617,6 @@ body {
   width: 100% !important;
   height: 100% !important;
   object-fit: contain;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
 }
 
 .doll-slot__glyph {
@@ -1066,6 +1017,27 @@ body {
 
   .character-stat__value {
     font-size: 20px;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ring-panel,
+  .ring-cell.is-filled,
+  .doll-slot,
+  .skill-slot {
+    transition: none;
+  }
+
+  .ring-cell.is-filled:hover {
+    transform: none;
+  }
+
+  .doll-slot:hover {
+    transform: translate(-50%, -50%);
+  }
+
+  .drag-ghost {
+    animation: none;
   }
 }
 
