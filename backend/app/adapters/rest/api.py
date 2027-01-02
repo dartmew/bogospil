@@ -8,7 +8,7 @@ from app.infrastructure.models import (
 from app.infrastructure.repositories import PlayerRepository
 from app.adapters.rest.schemas import (
     EquipmentOut, EquipmentSetIn, FoodBuffOut, InventoryItemOut, ItemOut, PlayerOut,
-    SkillOut, SkillSlotOut,
+    SkillOut, SkillSlotOut, UseItemIn,
 )
 from app.application.combat_stats import to_combat_stats
 from app.application.cultivation import CULTIVATION_LEVEL_REQUIRED, CULTIVATION_SLOT
@@ -333,14 +333,16 @@ async def _ensure_equipment_slots(session, player_id: int) -> None:
 
 
 @router.post('/inventory/{item_id}/use')
-async def use_item(item_id: int, stat: str | None = None, vk_id: int = Depends(get_vk_user)):
+async def use_item(item_id: int, body: UseItemIn | None = None, vk_id: int = Depends(get_vk_user)):
+    # stat передаётся в JSON-теле: добавление параметра в query-string сломало бы подпись VK.
+    stat = body.stat if body is not None else None
     async with async_session() as session:
         player = await _get_player_or_404(session, vk_id)
         r = await consume_item(session, player, item_id, stat=stat)
         if r.status == PotionStatus.NO_ITEM:
             raise HTTPException(status_code=404, detail='Item not in inventory')
         if r.status == PotionStatus.NEED_STAT_CHOICE:
-            raise HTTPException(status_code=400, detail='Choose a stat: strength, agility, endurance')
+            raise HTTPException(status_code=400, detail='Choose a stat: strength, agility, endurance, concentration')
         if r.status == PotionStatus.INVALID_STAT:
             raise HTTPException(status_code=400, detail='Unknown stat')
         return {

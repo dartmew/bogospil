@@ -91,7 +91,7 @@ class StatBuyResult(NamedTuple):
     gold_price: int
 
 
-PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance')
+PERMANENT_STAT_FIELDS = ('strength', 'agility', 'endurance', 'concentration')
 REPUTATION_STAT_FIELDS = ('strength', 'agility', 'endurance', 'concentration')
 STAT_POTION_REPUTATION_STEP = 50
 STAT_POTION_GOLD_MULTIPLIER = 10

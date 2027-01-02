@@ -14,6 +14,7 @@ interface EquipmentDollProps {
   onSlotPointerUp: (event: PointerEvent<HTMLDivElement>) => void;
   onSlotPointerCancel: (event: PointerEvent<HTMLDivElement>) => void;
   onSlotActivate: (slot: EquipmentSlotDef, item: ItemOut | null) => void;
+  onSlotClick: (slot: EquipmentSlotDef, item: ItemOut | null) => void;
 }
 
 export function EquipmentDoll({
@@ -27,6 +28,7 @@ export function EquipmentDoll({
   onSlotPointerUp,
   onSlotPointerCancel,
   onSlotActivate,
+  onSlotClick,
 }: EquipmentDollProps) {
   const items = equippedMap(equipment);
   const filled = Object.values(items).filter(Boolean).length;
@@ -88,7 +90,7 @@ export function EquipmentDoll({
               onPointerMove={onSlotPointerMove}
               onPointerUp={onSlotPointerUp}
               onPointerCancel={onSlotPointerCancel}
-              onClick={!item ? () => onSlotActivate(slot, null) : undefined}
+              onClick={() => onSlotClick(slot, item)}
               onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();

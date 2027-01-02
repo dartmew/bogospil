@@ -50,7 +50,7 @@ ITEMS = [
      'stackable': True, 'effects': {}, 'description': 'Ядро демонического зверя. Собирают для алхимии.'},
     {'key': 'heavenly_core', 'name': 'Небесное ядро', 'type': 'consumable', 'tier': 2, 'rarity': 'epic',
      'stackable': True, 'effects': {'permanent_stat': 1},
-     'description': 'Съешь, чтобы навсегда получить +1 к основному стату на выбор: сила, ловкость или выносливость.'},
+     'description': 'Съешь, чтобы навсегда получить +1 к основному стату на выбор: сила, ловкость, выносливость или концентрация.'},
     {'key': 'meat', 'name': 'Кусок мяса', 'type': 'material', 'tier': 1, 'stackable': True, 'effects': {},
      'description': 'Свежий кусок мяса демонического зверя. Материал для алхимии и продажи.'},
     {'key': 'herb_spirit_grass', 'name': 'Духовная трава', 'type': 'material', 'tier': 1, 'rarity': 'uncommon',

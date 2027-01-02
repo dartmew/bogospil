@@ -288,11 +288,24 @@ def test_use_heavenly_core_requires_stat_choice(db_ready):
             await session.commit()
         core_id = await _item_id('heavenly_core')
         async with _client() as c:
+            # Без выбора характеристики ядро не расходуется.
             r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID})
             assert r.status_code == 400
-            r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID, 'stat': 'charisma'})
+            # Старый query-параметр больше не принимается: он ломал подпись VK.
+            r = await c.post(
+                f'/players/inventory/{core_id}/use',
+                params={'vk_user_id': TEST_VK_ID, 'stat': 'strength'},
+            )
             assert r.status_code == 400
-            r = await c.post(f'/players/inventory/{core_id}/use', params={'vk_user_id': TEST_VK_ID, 'stat': 'strength'})
+            r = await c.post(
+                f'/players/inventory/{core_id}/use',
+                params={'vk_user_id': TEST_VK_ID}, json={'stat': 'charisma'},
+            )
+            assert r.status_code == 400
+            r = await c.post(
+                f'/players/inventory/{core_id}/use',
+                params={'vk_user_id': TEST_VK_ID}, json={'stat': 'strength'},
+            )
             assert r.status_code == 200
             assert r.json()['stat'] == 'strength'
             assert r.json()['stat_value'] == 6
@@ -300,6 +313,18 @@ def test_use_heavenly_core_requires_stat_choice(db_ready):
             assert r.json()['strength'] == 6
             inv = await c.get('/players/inventory', params={'vk_user_id': TEST_VK_ID})
             assert all(i['item']['key'] != 'heavenly_core' for i in inv.json()['inventory'])
+
+            # Небесное ядро также навсегда повышает Концентрацию.
+            assert await _grant_item('heavenly_core') == core_id
+            r = await c.post(
+                f'/players/inventory/{core_id}/use',
+                params={'vk_user_id': TEST_VK_ID}, json={'stat': 'concentration'},
+            )
+            assert r.status_code == 200
+            assert r.json()['stat'] == 'concentration'
+            assert r.json()['stat_value'] == 6
+            r = await c.get('/players', params={'vk_user_id': TEST_VK_ID})
+            assert r.json()['concentration'] == 6
     run_test(scenario)
 
 

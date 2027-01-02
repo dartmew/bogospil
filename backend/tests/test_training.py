@@ -27,8 +27,8 @@ def test_training_covers_strength_agility_endurance_concentration():
     assert TRAINING_BATTLE_CAP == 8.0
 
 
-def test_permanent_stat_items_only_raise_three_primary_stats():
-    assert PERMANENT_STAT_FIELDS == ('strength', 'agility', 'endurance')
+def test_permanent_stat_items_raise_all_four_core_stats():
+    assert PERMANENT_STAT_FIELDS == ('strength', 'agility', 'endurance', 'concentration')
 
 
 def test_reputation_potions_now_include_concentration():

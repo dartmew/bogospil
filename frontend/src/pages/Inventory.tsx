@@ -33,6 +33,7 @@ interface DragSession {
   x: number;
   y: number;
   active: boolean;
+  moved: boolean;
   target: DropTarget | null;
   dropError: string | null;
 }
@@ -44,6 +45,7 @@ const PERMANENT_STAT_OPTIONS = [
   ['strength', 'Сила'],
   ['agility', 'Ловкость'],
   ['endurance', 'Выносливость'],
+  ['concentration', 'Концентрация'],
 ] as const;
 
 const LONG_PRESS_MS = 400;
@@ -71,6 +73,24 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
   const [dragView, setDragView] = useState<DragSession | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
   const longPressTimer = useRef<number | null>(null);
+  // После drag/отменённого касания гасим синтетический click, чтобы не открыть меню поверх перетаскивания.
+  const suppressClickUntilRef = useRef(0);
+  const pendingTapTimer = useRef<number | null>(null);
+  const pendingTapSourceRef = useRef<DragSource | null>(null);
+
+  const suppressNextClick = () => {
+    suppressClickUntilRef.current = performance.now() + 700;
+  };
+
+  const isClickSuppressed = () => performance.now() < suppressClickUntilRef.current;
+
+  const clearPendingTap = () => {
+    if (pendingTapTimer.current !== null) {
+      window.clearTimeout(pendingTapTimer.current);
+      pendingTapTimer.current = null;
+    }
+    pendingTapSourceRef.current = null;
+  };
 
   const items = equippedMap(equipment);
   const itemsRef = useRef(items);
@@ -115,6 +135,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
     return () => {
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+      if (pendingTapTimer.current !== null) window.clearTimeout(pendingTapTimer.current);
     };
   }, []);
 
@@ -180,7 +201,8 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
     if (busy || sessionRef.current) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
-    event.currentTarget.setPointerCapture(event.pointerId);
+    clearPendingTap();
+    const pressTarget = event.currentTarget;
     const session: DragSession = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -190,6 +212,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
       x: event.clientX,
       y: event.clientY,
       active: false,
+      moved: false,
       target: null,
       dropError: null,
     };
@@ -197,6 +220,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
     clearLongPress();
 
     if (event.pointerType !== 'mouse') {
+      // На touch не захватываем указатель заранее: короткий тап должен штатно дойти до onClick.
       longPressTimer.current = window.setTimeout(() => {
         const current = sessionRef.current;
         if (!current || current.pointerId !== session.pointerId || current.active) return;
@@ -207,28 +231,40 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
         current.target = result.target;
         current.dropError = result.error;
         setDragView({ ...current });
+        try {
+          pressTarget.setPointerCapture(current.pointerId);
+        } catch {
+          // Указатель уже мог быть отпущен или захвачен неявно — drag всё равно продолжится.
+        }
       }, LONG_PRESS_MS);
       return;
     }
+
+    pressTarget.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const session = sessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
 
+    const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
     if (!session.active) {
-      const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
       if (session.pointerType === 'mouse') {
         if (distance < 4) return;
         clearLongPress();
         session.active = true;
+        session.moved = true;
       } else if (distance > 6) {
-        // До срабатывания удержания движение отменяет возможный drag.
+        // До срабатывания удержания движение отменяет возможный drag и возможный тап.
+        clearPendingTap();
+        suppressNextClick();
         endDragSession();
         return;
       } else {
         return;
       }
+    } else if (distance > 6) {
+      session.moved = true;
     }
 
     event.preventDefault();
@@ -240,6 +276,29 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
     setDragView({ ...session });
   };
 
+  const openPressedSource = (source: DragSource) => {
+    if (source.kind === 'inventory') {
+      const entry = inventory.find((item) => item.item.id === source.item.id);
+      if (entry) setItemSheet(entry);
+    } else {
+      const def = slotDef(source.slot);
+      if (def) openSlot(def, source.item);
+    }
+  };
+
+  const scheduleTapFallback = (source: DragSource) => {
+    // Обычно меню откроет onClick. Если Android WebView не пришлёт click после pointerup,
+    // откроем его чуть позже — уже после завершения синтетических событий тапа.
+    clearPendingTap();
+    pendingTapSourceRef.current = source;
+    pendingTapTimer.current = window.setTimeout(() => {
+      pendingTapTimer.current = null;
+      const pending = pendingTapSourceRef.current;
+      pendingTapSourceRef.current = null;
+      if (pending) openPressedSource(pending);
+    }, 280);
+  };
+
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const session = sessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
@@ -248,14 +307,11 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
       const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
       const source = session.source;
       endDragSession();
-      if (distance >= 9) return;
-      if (source.kind === 'inventory') {
-        const entry = inventory.find((item) => item.item.id === source.item.id);
-        if (entry) setItemSheet(entry);
-      } else {
-        const def = slotDef(source.slot);
-        if (def) openSlot(def, source.item);
+      if (distance >= 9) {
+        suppressNextClick();
+        return;
       }
+      scheduleTapFallback(source);
       return;
     }
 
@@ -264,13 +320,30 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
     const result = resolveDrop(session);
     session.target = result.target;
     session.dropError = result.error;
+    const wasDragged = session.moved || session.target !== null || session.dropError !== null;
     const finished = { ...session };
+    const source = session.source;
     endDragSession();
+    if (!wasDragged) {
+      // Долгое нажатие без движения — это тоже тап: описание откроется через click или fallback.
+      scheduleTapFallback(source);
+      return;
+    }
+    clearPendingTap();
+    suppressNextClick();
     void finishDrop(finished);
   };
 
   const handlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (sessionRef.current?.pointerId === event.pointerId) endDragSession();
+    const session = sessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    const source = session.source;
+    const wasActive = session.active;
+    clearPendingTap();
+    endDragSession();
+    // Android WebView может отменить pointer-событие пальца, даже если пользователь просто тапнул.
+    // Для ещё не начатого drag оставляем шанс открыть описание; для активного перетаскивания — нет.
+    if (!wasActive) scheduleTapFallback(source);
   };
 
   // Если во время drag палец/курсор у края экрана — плавно прокручиваем страницу.
@@ -363,6 +436,24 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
       return;
     }
     setEquipSheet({ slot: slot.key, item });
+  };
+
+  const handleItemClick = (entry: InventoryItemOut) => {
+    if (isClickSuppressed()) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
+    clearPendingTap();
+    setItemSheet(entry);
+  };
+
+  const handleSlotClick = (slot: EquipmentSlotDef, item: ItemOut | null) => {
+    if (isClickSuppressed()) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
+    clearPendingTap();
+    openSlot(slot, item);
   };
 
   const handleSlotPointerDown = (event: ReactPointerEvent<HTMLDivElement>, slot: EquipmentSlotDef, item: ItemOut | null) => {
@@ -492,6 +583,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
           onItemPointerUp={handlePointerUp}
           onItemPointerCancel={handlePointerCancel}
           onItemActivate={setItemSheet}
+          onItemClick={handleItemClick}
         />
 
         <EquipmentDoll
@@ -504,6 +596,7 @@ export default function Inventory({ onChanged, playerLevel }: { onChanged: () =>
           onSlotPointerUp={handlePointerUp}
           onSlotPointerCancel={handlePointerCancel}
           onSlotActivate={openSlot}
+          onSlotClick={handleSlotClick}
         >
           <header className="skills-head">
             <div>

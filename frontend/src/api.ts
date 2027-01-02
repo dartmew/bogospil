@@ -179,7 +179,12 @@ export async function removeBook(slotType: string, slotIndex: number): Promise<v
 }
 
 export async function useItem(itemId: number, stat?: string): Promise<void> {
-  const query = stat ? `?stat=${encodeURIComponent(stat)}` : '';
-  const res = await fetch(withLaunch(`/players/inventory/${itemId}/use${query}`), { method: 'POST' });
-  if (!res.ok) throw new Error('Use failed');
+  // Выбор характеристики идёт в теле запроса: query-string содержит подписанные VK launch-параметры,
+  // и добавление к нему stat= ломает проверку sign на backend.
+  const res = await fetch(withLaunch(`/players/inventory/${itemId}/use`), {
+    method: 'POST',
+    headers: stat ? { 'Content-Type': 'application/json' } : undefined,
+    body: stat ? JSON.stringify({ stat }) : undefined,
+  });
+  if (!res.ok) throw new Error(await apiErrorText(res, 'Не удалось использовать предмет.'));
 }

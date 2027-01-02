@@ -83,3 +83,7 @@ class SkillSetIn(BaseModel):
 
 class EquipmentSetIn(BaseModel):
     item_id: int | None
+
+
+class UseItemIn(BaseModel):
+    stat: str | None = None

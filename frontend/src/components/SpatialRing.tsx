@@ -14,6 +14,7 @@ interface SpatialRingProps {
   onItemPointerUp: (event: PointerEvent<HTMLDivElement>) => void;
   onItemPointerCancel: (event: PointerEvent<HTMLDivElement>) => void;
   onItemActivate: (entry: InventoryItemOut) => void;
+  onItemClick: (entry: InventoryItemOut) => void;
 }
 
 function RingSigil() {
@@ -48,6 +49,7 @@ export function SpatialRing({
   onItemPointerUp,
   onItemPointerCancel,
   onItemActivate,
+  onItemClick,
 }: SpatialRingProps) {
   const emptyCount = Math.max(0, capacity - inventory.length);
   const columns = capacity > 10 && capacity % 4 === 0 ? 4 : 5;
@@ -90,6 +92,7 @@ export function SpatialRing({
               onPointerMove={onItemPointerMove}
               onPointerUp={onItemPointerUp}
               onPointerCancel={onItemPointerCancel}
+              onClick={() => onItemClick(entry)}
               onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
