@@ -1,4 +1,4 @@
-from vkbottle import Callback, Keyboard, KeyboardButtonColor, Text
+from vkbottle import Callback, Keyboard, KeyboardButtonColor, Text, VKApps
 
 from app.domain.events import ResearchEvent
 from app.infrastructure.models import Player
@@ -6,6 +6,23 @@ from app.infrastructure.models import Player
 
 PAVILION_BOOK_BUY_PREFIX = 'Купить книгу: '
 PAVILION_CULTIVATION_BUY_PREFIX = 'Купить технику: '
+MINI_APP_ID = 55012001
+MINI_APP_URL = f'https://vk.com/app{MINI_APP_ID}'
+
+
+def character_button() -> VKApps:
+    '''Кнопка открытия VK Mini App «Персонаж» прямо из чата с ботом.'''
+    # owner_id у VK необязателен; vkbottle исключает None из JSON кнопки.
+    return VKApps(app_id=MINI_APP_ID, owner_id=None, label='Персонаж')  # type: ignore[arg-type]
+
+
+def character_app_keyboard() -> str:
+    '''Одиночная кнопка Mini App — для ответов на устаревшие текстовые «Персонаж».'''
+    return (
+        Keyboard(one_time=False, inline=False)
+        .add(character_button())
+        .get_json()
+    )
 
 
 def start_keyboard() -> str:
@@ -33,7 +50,7 @@ def city_keyboard() -> str:
         .add(Text('Торговый ряд'), color=KeyboardButtonColor.PRIMARY)
         .add(Text('Квартал сект'), color=KeyboardButtonColor.PRIMARY)
         .row()
-        .add(Text('Персонаж'))
+        .add(character_button())
         .get_json()
     )
 
@@ -161,7 +178,7 @@ def floor_keyboard(player: Player) -> str:
         .add(Text('Портал'), color=KeyboardButtonColor.POSITIVE)
         .add(Text('Отдых'), color=KeyboardButtonColor.PRIMARY)
         .row()
-        .add(Text('Персонаж'))
+        .add(character_button())
         .get_json()
     )
 
@@ -172,7 +189,7 @@ def ascent_offer_keyboard() -> str:
         Keyboard(one_time=False, inline=False)
         .add(Text('Подняться'), color=KeyboardButtonColor.POSITIVE)
         .row()
-        .add(Text('Персонаж'))
+        .add(character_button())
         .get_json()
     )
 
@@ -187,7 +204,7 @@ def event_keyboard(event: ResearchEvent) -> str:
 def event_mode_keyboard() -> str:
     return (
         Keyboard(one_time=False, inline=False)
-        .add(Text('Персонаж'))
+        .add(character_button())
         .get_json()
     )
 
@@ -249,7 +266,7 @@ def rest_keyboard() -> str:
 
 def death_keyboard() -> str:
     kb = Keyboard(inline=False)
-    kb.add(Text('Персонаж'))
+    kb.add(character_button())
     return kb.get_json()
 
 

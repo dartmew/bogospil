@@ -17,9 +17,9 @@ from app.adapters.vkbot.bot import bot
 from app.adapters.vkbot.handlers.common import blocked, blocked_while_dead, blocked_while_battling
 from app.adapters.vkbot.helpers import chapel_menu
 from app.adapters.vkbot.keyboards import (
-    PAVILION_BOOK_BUY_PREFIX, PAVILION_CULTIVATION_BUY_PREFIX,
-    alchemy_keyboard, chapel_keyboard, city_keyboard, confirm_trauma_keyboard, guild_keyboard,
-    pavilion_category_keyboard, pavilion_cultivation_keyboard, pavilion_home_keyboard,
+    MINI_APP_URL, PAVILION_BOOK_BUY_PREFIX, PAVILION_CULTIVATION_BUY_PREFIX,
+    alchemy_keyboard, chapel_keyboard, character_app_keyboard, city_keyboard, confirm_trauma_keyboard,
+    guild_keyboard, pavilion_category_keyboard, pavilion_cultivation_keyboard, pavilion_home_keyboard,
     sect_quarter_back_keyboard, sect_quarter_keyboard,
     shop_keyboard, shop_sell_keyboard, skill_slots_keyboard, start_keyboard, tavern_keyboard,
     trade_row_back_keyboard, trade_row_keyboard,
@@ -158,8 +158,12 @@ async def eat_handler(message: Message) -> None:
 
 
 @bot.on.message(text='Персонаж')
-async def character_placeholder(message: Message) -> None:
-    await message.answer('Персонаж откроется в VK Mini App (скоро).')
+async def character_legacy_button_handler(message: Message) -> None:
+    '''Fallback для старых сообщений с текстовой кнопкой «Персонаж».'''
+    await message.answer(
+        f'Персонаж открывается в VK Mini App: {MINI_APP_URL}',
+        keyboard=character_app_keyboard(),
+    )
 
 
 async def _send_shop(message: Message) -> None:
